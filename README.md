@@ -1,25 +1,31 @@
 # ABYSS | Avinash Dubey
 
-An ocean-inspired engineering portfolio featuring native iOS development, full-stack software and AI Engineering.
+An ocean-inspired engineering portfolio showcasing iOS development, full-stack software and applied AI.
 
-## Experience
+**[Live portfolio](https://the999-avinash.github.io/portfolio/)** · [LinkedIn](https://www.linkedin.com/in/avinash-dubey-626941261/)
 
-- Animated ocean contours and mechanical SVG instrumentation
-- Filterable project catalog linking to seven public repositories
-- Responsive layout, keyboard focus indicators and reduced-motion support
-- Dependency-free HTML, CSS and JavaScript
+## Features
 
-## Run locally
+- Responsive project catalog, credential section and interactive contact disclosures
+- CSS 3D perspective, mechanical fish cursor, marine animations and click bubbles
+- Keyboard navigation, reduced-motion support and optional ocean effects
+- Modular, dependency-free production frontend: HTML, CSS and JavaScript
 
-Clone the repository and open `index.html` in a browser, or run `python3 -m http.server 8000` from the repository directory and visit `http://localhost:8000`.
+## Local development
 
-## Deploy
+Run `python3 -m http.server 8000` in the repository root and open http://localhost:8000.
 
-In GitHub repository Settings → Pages, choose Deploy from a branch, select `main` and `/ (root)`, and save. Verify the published URL after the deployment succeeds.
+## Browser tests
 
-## Status
+```sh
+npm install --no-save --package-lock=false @playwright/test@1.58.2
+npx playwright install chromium
+npx playwright test tests/portfolio.spec.cjs
+```
 
-Source committed. Browser compatibility, accessibility and live deployment have not been independently verified.
+## Deployment
+
+GitHub Pages uses GitHub Actions to publish the static site from main. The deployment workflow includes the assets directory. Check [Actions](https://github.com/the999-Avinash/portfolio/actions) for current build, test and deployment status.
 
 ## Author
 
