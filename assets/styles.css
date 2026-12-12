@@ -28,3 +28,5 @@ body.ocean-paused .ocean-life{display:none}body.ocean-paused .spin,body.ocean-pa
 @media(prefers-reduced-motion:reduce){.ocean-life{display:none}.bubble-burst{display:none}body.ocean-active,body.ocean-active a,body.ocean-active button{cursor:auto}.orb{transform:none!important}}
 
 .credential{min-width:0}.credential h3{overflow-wrap:anywhere}nav{column-gap:14px}nav div{gap:clamp(10px,2vw,24px)}body.ocean-paused .orb{transition:none} @media(max-width:480px){nav div{gap:10px}nav a{font-size:12px}.brand{font-size:18px}.hero h1{font-size:clamp(2.8rem,12vw,4rem)}}
+
+.skip-link{position:fixed;z-index:20;left:12px;top:12px;padding:12px 18px;background:#e4c58d;color:#071622;transform:translateY(-160%);border-radius:4px}.skip-link:focus{transform:none}.ocean-control:disabled{cursor:default;opacity:.75}body.ocean-paused .project:hover{transform:none}
