@@ -91,3 +91,16 @@ test('background clicks create bubbles and credentials are accessible',async({pa
   await expect(page.locator('#certifications')).toContainText('Agentblazer Champion 2025');
   expect(errors).toEqual([]);
 });
+
+test('keyboard navigation and reduced motion remain accessible', async ({page})=>{
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.goto(url);
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link',{name:'Skip to projects'})).toBeFocused();
+  await expect(page.locator('#ocean-toggle')).toBeDisabled();
+  await page.getByRole('button',{name:'Gmail',exact:true}).click();
+  await expect(page.locator('#contact-email')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#contact-email')).toBeHidden();
+  await expect(page.getByRole('button',{name:'Gmail',exact:true})).toBeFocused();
+});
