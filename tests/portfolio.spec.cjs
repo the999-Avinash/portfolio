@@ -47,3 +47,32 @@ test('contact icons reveal only the selected channel', async ({ page }) => {
   await page.getByRole('button', {name:'LinkedIn', exact:true}).click();
   await expect(linkedin).toBeHidden();
 });
+
+test('living ocean effects can be switched off and on', async ({page}) => {
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.goto(url);
+  const toggle=page.locator('#ocean-toggle');
+  await expect(toggle).toHaveAttribute('aria-pressed','false');
+  await expect(page.locator('.marine')).toHaveCount(7);
+  await expect(page.locator('.jelly')).toHaveCount(2);
+  await expect(page.locator('body')).toHaveClass(/ocean-active/);
+  await page.getByRole('button',{name:'Gmail',exact:true}).click();
+  await expect(page.locator('.bubble-burst').first()).toBeAttached();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('.ocean-life')).toBeHidden();
+  await expect(page.locator('body')).not.toHaveClass(/ocean-active/);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed','false');
+  await expect(page.locator('.ocean-life')).toBeVisible();
+});
+
+test('reduced motion disables decorative ocean effects by default',async({page})=>{
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.goto(url);
+  await expect(page.locator('#ocean-toggle')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('.ocean-life')).toBeHidden();
+  await page.getByRole('button',{name:'Phone',exact:true}).click();
+  await expect(page.locator('#contact-phone')).toBeVisible();
+  await expect(page.locator('.bubble-burst')).toHaveCount(0);
+});
