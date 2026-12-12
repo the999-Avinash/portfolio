@@ -76,3 +76,18 @@ test('reduced motion disables decorative ocean effects by default',async({page})
   await expect(page.locator('#contact-phone')).toBeVisible();
   await expect(page.locator('.bubble-burst')).toHaveCount(0);
 });
+
+test('background clicks create bubbles and credentials are accessible',async({page})=>{
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(url);
+  await expect(page.locator('link[rel=stylesheet][href="assets/styles.css"]')).toHaveCount(1);
+  await expect(page.locator('script[src="assets/app.js"]')).toHaveCount(1);
+  await page.locator('#home h1').click();
+  await expect(page.locator('.bubble-burst').first()).toBeAttached();
+  await page.getByRole('link',{name:'Credentials',exact:true}).click();
+  await expect(page.locator('#certifications .credential')).toHaveCount(5);
+  await expect(page.locator('#certifications')).toContainText('Agentblazer Champion 2025');
+  expect(errors).toEqual([]);
+});
