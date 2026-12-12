@@ -26,3 +26,24 @@ test('mobile layout fits viewport and honors reduced motion', async ({ page }) =
   await page.getByRole('link', { name: 'Explore my work' }).click();
   await expect(page).toHaveURL(/#work$/);
 });
+
+test('contact icons reveal only the selected channel', async ({ page }) => {
+  await page.goto(url);
+  const email = page.locator('#contact-email');
+  const phone = page.locator('#contact-phone');
+  const linkedin = page.locator('#contact-linkedin');
+  await expect(email).toBeHidden();
+  await expect(phone).toBeHidden();
+  await page.getByRole('button', {name:'Gmail', exact:true}).click();
+  await expect(email).toBeVisible();
+  await expect(email.locator('a')).toHaveAttribute('href','mailto:avinashdubey4963@gmail.com');
+  await page.getByRole('button', {name:'Phone', exact:true}).click();
+  await expect(email).toBeHidden();
+  await expect(phone).toBeVisible();
+  await expect(phone.locator('a')).toHaveAttribute('href','tel:+919214111405');
+  await page.getByRole('button', {name:'LinkedIn', exact:true}).click();
+  await expect(phone).toBeHidden();
+  await expect(linkedin.locator('a')).toHaveAttribute('href','https://www.linkedin.com/in/avinash-dubey-626941261/');
+  await page.getByRole('button', {name:'LinkedIn', exact:true}).click();
+  await expect(linkedin).toBeHidden();
+});
