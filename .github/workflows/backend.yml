@@ -1,7 +1,7 @@
 name: NEXUS backend verification
 on:
   push:
-    branches: [nexus-backend, nexus-security-upgrade]
+    branches: [nexus-backend, nexus-security-upgrade, nexus-production-hardening]
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,7 +29,7 @@ jobs:
   public-smoke:
     if: github.ref == 'refs/heads/nexus-backend'
     runs-on: ubuntu-24.04
-    needs: tests
+    needs: [tests, dependency-audit]
     steps:
       - name: Check deployed version and authentication boundary
         shell: bash
@@ -37,10 +37,15 @@ jobs:
           set -euo pipefail
           base=https://nexus-ai-avinash-beta.onrender.com
           for attempt in {1..12}; do
-            if curl -fsS --max-time 45 "$base/health" > /tmp/health.json && python -c 'import json; d=json.load(open("/tmp/health.json")); assert d["status"]=="ok" and d["version"]=="0.4.1"'; then break; fi
+            if curl -fsS --max-time 45 "$base/health" > /tmp/health.json && python -c 'import json; d=json.load(open("/tmp/health.json")); assert d["status"]=="ok" and d["version"]=="0.4.2"'; then break; fi
             if [ "$attempt" -eq 12 ]; then exit 1; fi
             sleep 15
           done
-          curl -fsSI --max-time 45 "$base/"
+          curl -fsSI --max-time 45 "$base/" > /tmp/headers
+          grep -qi '^strict-transport-security: max-age=31536000' /tmp/headers
+          grep -qi '^content-security-policy:.*script-src.*sha256-' /tmp/headers
+          if grep -qi 'unsafe-inline' /tmp/headers; then exit 1; fi
+          grep -qi '^x-content-type-options: nosniff' /tmp/headers
+          grep -qi '^cache-control: no-store' /tmp/headers
           test "$(curl -sS --max-time 45 -o /dev/null -w '%{http_code}' "$base/snapshots")" = 401
           curl -fsS --max-time 45 "$base/config" | python -c 'import json,sys; d=json.load(sys.stdin); assert d["authentication_required"] and not d["remote_ai_enabled"]'

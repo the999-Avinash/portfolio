@@ -1,4 +1,4 @@
-# NEXUS AI v0.4.1 — Render beta deployment
+# NEXUS AI v0.4.2 — Render beta deployment
 
 Isolated deployment source for Avinash Dubey's repository intelligence project. This branch is separate from the portfolio website.
 
@@ -17,3 +17,7 @@ Public static demo: https://the999-avinash.github.io/portfolio/assets/nexus-ai/i
 ## Release verification
 
 The readiness endpoint checks SQLite connectivity. `/config` exposes only public deployment capabilities, never credentials. The hosted dashboard disables unavailable model options and provides a public demo link. CI runs the protected workspace lifecycle, Docker build, dependency audit and public endpoint smoke check. Inspect actual Actions results before declaring checks passed.
+
+## Security release gate
+
+This is a protected single-workspace beta, not a multi-tenant production service. The application requires a bearer token, rejects invalid hostnames, bounds authenticated requests, limits concurrency and rate, sets hash-based CSP and HSTS, and suppresses validation input echo. CI checks authentication, headers, request bounds, invalid import URLs, approval and deletion. Remote AI is disabled on the hosted service. No external penetration test, permanent storage, backup recovery, or tenant isolation has been verified; do not onboard untrusted customers until these gates are satisfied.
