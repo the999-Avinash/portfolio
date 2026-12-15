@@ -1,0 +1,45 @@
+name: NEXUS backend verification
+on:
+  push:
+    branches: [nexus-backend]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -r requirements.txt pytest httpx
+      - run: python -m compileall -q nexus
+      - run: python -m pytest -q
+      - run: docker build -t nexus-ci .
+  dependency-audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install pip-audit
+      - run: pip-audit -r requirements.txt
+  public-smoke:
+    runs-on: ubuntu-24.04
+    needs: tests
+    steps:
+      - name: Check deployed version and authentication boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://nexus-ai-avinash-beta.onrender.com
+          for attempt in {1..12}; do
+            if curl -fsS --max-time 45 "$base/health" > /tmp/health.json && python -c 'import json; d=json.load(open("/tmp/health.json")); assert d["status"]=="ok" and d["version"]=="0.4.1"'; then break; fi
+            if [ "$attempt" -eq 12 ]; then exit 1; fi
+            sleep 15
+          done
+          curl -fsSI --max-time 45 "$base/"
+          test "$(curl -sS --max-time 45 -o /dev/null -w '%{http_code}' "$base/snapshots")" = 401
+          curl -fsS --max-time 45 "$base/config" | python -c 'import json,sys; d=json.load(sys.stdin); assert d["authentication_required"] and not d["remote_ai_enabled"]'

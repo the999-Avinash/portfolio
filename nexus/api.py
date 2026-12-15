@@ -1,5 +1,6 @@
 import os
 import secrets
+import sqlite3
 import asyncio
 from collections import deque
 from time import monotonic
@@ -46,7 +47,7 @@ def create_app(db_path=None):
     if hosted and (len(token)<32 or not extra or any('*' in h or '/' in h for h in extra)):
         raise RuntimeError('Hosted mode requires a strong 32+ character token and explicit allowed hostnames')
     store=Store(db_path or os.getenv('NEXUS_DB','nexus.sqlite3'))
-    app=FastAPI(title='NEXUS AI',version='0.4.0',description='Single-workspace repository intelligence beta',docs_url=None if hosted else '/docs',redoc_url=None if hosted else '/redoc',openapi_url=None if hosted else '/openapi.json')
+    app=FastAPI(title='NEXUS AI',version='0.4.1',description='Single-workspace repository intelligence beta',docs_url=None if hosted else '/docs',redoc_url=None if hosted else '/redoc',openapi_url=None if hosted else '/openapi.json')
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts+extra)
     requests=deque()
     gate=asyncio.Semaphore(2)
@@ -54,7 +55,7 @@ def create_app(db_path=None):
 
     @app.middleware('http')
     async def guard(request:Request, call_next):
-        protected=request.url.path not in ('/','/health','/docs','/openapi.json','/redoc')
+        protected=request.url.path not in ('/','/health','/config','/docs','/openapi.json','/redoc')
         if protected and token:
             supplied=request.headers.get('authorization','')
             if not secrets.compare_digest(supplied.encode(),('Bearer '+token).encode()): return JSONResponse({'detail':'Unauthorized'},status_code=401)
@@ -87,10 +88,18 @@ def create_app(db_path=None):
         try: return fn(*args,**kwargs)
         except KeyError as exc: raise HTTPException(404,str(exc)) from exc
         except ValueError as exc: raise HTTPException(400,str(exc)) from exc
-    @app.get('/')
+    @app.api_route('/', methods=['GET','HEAD'])
     def home(): return FileResponse(os.getenv('NEXUS_DASHBOARD') or Path(__file__).resolve().parents[1]/'web/index.html')
     @app.get('/health')
-    def health(): return {'status':'ok','version':'0.4.0'}
+    def health():
+        try:
+            with store.db() as db: db.execute('SELECT 1').fetchone()
+        except sqlite3.Error:
+            return JSONResponse({'status':'unavailable','version':'0.4.1'},status_code=503)
+        return {'status':'ok','version':'0.4.1'}
+    @app.get('/config')
+    def config():
+        return {'hosted':hosted,'authentication_required':bool(token),'remote_ai_enabled':remote_allowed,'storage':'ephemeral' if os.getenv('RENDER') or os.getenv('NEXUS_DB','').startswith('/tmp/') else 'local'}
     @app.get('/snapshots')
     def snapshots(): return call(store.list_snapshots)
     @app.get('/snapshots/{snapshot_id}/reviews')

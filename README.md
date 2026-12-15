@@ -1,4 +1,4 @@
-# NEXUS AI v0.4 — Render beta deployment
+# NEXUS AI v0.4.1 — Render beta deployment
 
 Isolated deployment source for Avinash Dubey's repository intelligence project. This branch is separate from the portfolio website.
 
@@ -13,3 +13,7 @@ Free-tier storage is ephemeral: snapshots and reports may disappear on restart o
 Health endpoint: /health. Protected APIs require a bearer token.
 
 Public static demo: https://the999-avinash.github.io/portfolio/assets/nexus-ai/index.html
+
+## Release verification
+
+The readiness endpoint checks SQLite connectivity. `/config` exposes only public deployment capabilities, never credentials. The hosted dashboard disables unavailable model options and provides a public demo link. CI runs the protected workspace lifecycle, Docker build, dependency audit and public endpoint smoke check. Inspect actual Actions results before declaring checks passed.
