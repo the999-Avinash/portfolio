@@ -15,7 +15,7 @@ def auth():
     return {'Authorization':'Bearer test-only-'+'x'*40}
 
 def test_health_and_public_configuration(client):
-    assert client.get('/health').json()=={'status':'ok','version':'0.4.1'}
+    assert client.get('/health').json()=={'status':'ok','version':'0.4.2'}
     assert client.head('/').status_code==200
     config=client.get('/config').json()
     assert config['hosted'] and config['authentication_required']
@@ -53,3 +53,39 @@ def test_hosted_remote_ai_disabled(client):
 
 def test_unsafe_paths_rejected(client):
     assert client.post('/snapshots',json={'name':'bad','files':[{'path':'../bad.py','content':'x=1'}]},headers=auth()).status_code==400
+
+def test_security_headers_on_rejected_requests(client):
+    for response in [client.get('/'),client.get('/snapshots'),client.get('/does-not-exist',headers=auth()),client.post('/snapshots',json={},headers=auth())]:
+        assert response.headers['cache-control']=='no-store'
+        assert response.headers['x-content-type-options']=='nosniff'
+        assert response.headers['x-frame-options']=='DENY'
+        assert response.headers['strict-transport-security']=='max-age=31536000'
+        assert "'unsafe-inline'" not in response.headers['content-security-policy']
+        assert "script-src 'sha256-" in response.headers['content-security-policy']
+    assert client.get('/snapshots').headers['www-authenticate']=='Bearer'
+
+def test_validation_does_not_echo_source(client):
+    marker='private-test-marker'
+    response=client.post('/snapshots',json={'name':'x','files':[{'path':'x.py','content':[marker]}]},headers=auth())
+    assert response.status_code==422
+    assert marker not in response.text
+
+def test_oversized_body(client):
+    response=client.post('/snapshots',content=b'x'*2_000_001,headers=auth())
+    assert response.status_code==413
+    assert response.headers['cache-control']=='no-store'
+
+def test_host_header_rejected(client):
+    assert client.get('/health',headers={'Host':'untrusted.invalid'}).status_code==400
+
+def test_remote_source_url_not_accepted(client):
+    response=client.post('/github/import',json={'repository':'https://example.invalid/repo'},headers=auth())
+    assert response.status_code==400
+
+def test_rate_limit(client):
+    for _ in range(60):
+        assert client.get('/snapshots',headers=auth()).status_code==200
+    response=client.get('/snapshots',headers=auth())
+    assert response.status_code==429
+    assert response.headers['retry-after']=='60'
+    assert response.headers['cache-control']=='no-store'

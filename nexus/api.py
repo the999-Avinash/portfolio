@@ -1,4 +1,7 @@
 import os
+import base64
+import hashlib
+import re
 import secrets
 import sqlite3
 import asyncio
@@ -10,6 +13,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from nexus.github import import_public
 from pathlib import Path
 from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from nexus.core import Store, run_review
@@ -47,56 +51,77 @@ def create_app(db_path=None):
     if hosted and (len(token)<32 or not extra or any('*' in h or '/' in h for h in extra)):
         raise RuntimeError('Hosted mode requires a strong 32+ character token and explicit allowed hostnames')
     store=Store(db_path or os.getenv('NEXUS_DB','nexus.sqlite3'))
-    app=FastAPI(title='NEXUS AI',version='0.4.1',description='Single-workspace repository intelligence beta',docs_url=None if hosted else '/docs',redoc_url=None if hosted else '/redoc',openapi_url=None if hosted else '/openapi.json')
+    app=FastAPI(title='NEXUS AI',version='0.4.2',description='Single-workspace repository intelligence beta',docs_url=None if hosted else '/docs',redoc_url=None if hosted else '/redoc',openapi_url=None if hosted else '/openapi.json')
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts+extra)
+    dashboard=Path(os.getenv('NEXUS_DASHBOARD') or Path(__file__).resolve().parents[1]/'web/index.html')
+    # CSP hashes bind allowed inline script/style to the shipped dashboard bytes.
+    html=dashboard.read_text(encoding='utf-8')
+    def csp_hashes(tag):
+        return ' '.join("'sha256-"+base64.b64encode(hashlib.sha256(x.encode()).digest()).decode()+"'" for x in re.findall(r'<'+tag+r'>(.*?)</'+tag+r'>',html,re.S))
+    policy=("default-src 'none'; script-src "+(csp_hashes('script') or "'none'")+"; style-src "+(csp_hashes('style') or "'none'")+"; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'")
     requests=deque()
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request, exc):
+        # Avoid reflecting source text, credentials or other submitted values.
+        return JSONResponse({'detail':'Invalid request payload'},status_code=422)
     gate=asyncio.Semaphore(2)
     remote_allowed=not hosted or os.getenv('NEXUS_ALLOW_REMOTE_AI','0')=='1'
+
+    def secure(response):
+        response.headers['X-Content-Type-Options']='nosniff'
+        response.headers['Referrer-Policy']='no-referrer'
+        response.headers['Cache-Control']='no-store'
+        response.headers['X-Frame-Options']='DENY'
+        if hosted:
+            response.headers['Content-Security-Policy']=policy
+            response.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=()'
+            response.headers['Strict-Transport-Security']='max-age=31536000'
+        return response
+
+    async def dispatch_bounded(request,call_next):
+        if request.method=='POST':
+            size=0; parts=[]
+            async for chunk in request.stream():
+                size+=len(chunk)
+                if size>2_000_000:
+                    return JSONResponse({'detail':'Request too large'},status_code=413)
+                parts.append(chunk)
+            request._body=b''.join(parts)
+        return await call_next(request)
 
     @app.middleware('http')
     async def guard(request:Request, call_next):
         protected=request.url.path not in ('/','/health','/config','/docs','/openapi.json','/redoc')
         if protected and token:
             supplied=request.headers.get('authorization','')
-            if not secrets.compare_digest(supplied.encode(),('Bearer '+token).encode()): return JSONResponse({'detail':'Unauthorized'},status_code=401)
+            if not secrets.compare_digest(supplied.encode(),('Bearer '+token).encode()):
+                return secure(JSONResponse({'detail':'Unauthorized'},status_code=401,headers={'WWW-Authenticate':'Bearer'}))
         if hosted and protected:
             current=monotonic()
             while requests and current-requests[0]>=60: requests.popleft()
-            if len(requests)>=60: return JSONResponse({'detail':'Rate limit reached'},status_code=429,headers={'Retry-After':'60'})
+            if len(requests)>=60:
+                return secure(JSONResponse({'detail':'Rate limit reached'},status_code=429,headers={'Retry-After':'60'}))
             requests.append(current)
-        if request.method=='POST':
-            # Read bounded body before FastAPI parses it, even without Content-Length.
-            size=0; parts=[]
-            async for chunk in request.stream():
-                size+=len(chunk)
-                if size>2_000_000: return JSONResponse({'detail':'Request too large'},status_code=413)
-                parts.append(chunk)
-            request._body=b''.join(parts)
-        if hosted and protected:
-            if gate.locked(): return JSONResponse({'detail':'Workspace is busy'},status_code=429,headers={'Retry-After':'5'})
-            async with gate: response=await call_next(request)
-        else: response=await call_next(request)
-        response.headers['X-Content-Type-Options']='nosniff'
-        response.headers['Referrer-Policy']='no-referrer'
-        response.headers['Cache-Control']='no-store'
-        response.headers['X-Frame-Options']='DENY'
-        if hosted:
-            response.headers['Content-Security-Policy']="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
-            response.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=()'
-        return response
+            if gate.locked():
+                return secure(JSONResponse({'detail':'Workspace is busy'},status_code=429,headers={'Retry-After':'5'}))
+            async with gate:
+                response=await dispatch_bounded(request,call_next)
+        else:
+            response=await dispatch_bounded(request,call_next)
+        return secure(response)
     def call(fn,*args,**kwargs):
         try: return fn(*args,**kwargs)
         except KeyError as exc: raise HTTPException(404,str(exc)) from exc
         except ValueError as exc: raise HTTPException(400,str(exc)) from exc
     @app.api_route('/', methods=['GET','HEAD'])
-    def home(): return FileResponse(os.getenv('NEXUS_DASHBOARD') or Path(__file__).resolve().parents[1]/'web/index.html')
+    def home(): return FileResponse(dashboard)
     @app.get('/health')
     def health():
         try:
             with store.db() as db: db.execute('SELECT 1').fetchone()
         except sqlite3.Error:
-            return JSONResponse({'status':'unavailable','version':'0.4.1'},status_code=503)
-        return {'status':'ok','version':'0.4.1'}
+            return JSONResponse({'status':'unavailable','version':'0.4.2'},status_code=503)
+        return {'status':'ok','version':'0.4.2'}
     @app.get('/config')
     def config():
         return {'hosted':hosted,'authentication_required':bool(token),'remote_ai_enabled':remote_allowed,'storage':'ephemeral' if os.getenv('RENDER') or os.getenv('NEXUS_DB','').startswith('/tmp/') else 'local'}
