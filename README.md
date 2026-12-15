@@ -1,32 +1,15 @@
-# ABYSS | Avinash Dubey
+# NEXUS AI v0.4 — Render beta deployment
 
-An ocean-inspired engineering portfolio showcasing iOS development, full-stack software and applied AI.
+Isolated deployment source for Avinash Dubey's repository intelligence project. This branch is separate from the portfolio website.
 
-**[Live portfolio](https://the999-avinash.github.io/portfolio/)** · [LinkedIn](https://www.linkedin.com/in/avinash-dubey-626941261/)
+Single-workspace, read-only beta: local hybrid retrieval, specialist review modules, bounded public GitHub import, approval and JSON export. No arbitrary execution or repository writes.
 
-## Features
+## Hosted operation
 
-- Responsive project catalog, credential section and interactive contact disclosures
-- CSS 3D perspective, mechanical fish cursor, marine animations and click bubbles
-- Keyboard navigation, reduced-motion support and optional ocean effects
-- Modular, dependency-free production frontend: HTML, CSS and JavaScript
+Use the Dockerfile and one worker. Set NEXUS_HOSTED=1 and a randomly generated NEXUS_ACCESS_TOKEN (at least 32 characters) in Render environment variables, never in source. Render's external hostname is accepted automatically. Keep NEXUS_ALLOW_REMOTE_AI=0 unless model usage and data processing are explicitly approved.
 
-## Local development
+Free-tier storage is ephemeral: snapshots and reports may disappear on restart or redeploy. Use public or synthetic source only, export important reports, and keep the token private. This is not multi-tenant production hosting.
 
-Run `python3 -m http.server 8000` in the repository root and open http://localhost:8000.
+Health endpoint: /health. Protected APIs require a bearer token.
 
-## Browser tests
-
-```sh
-npm install --no-save --package-lock=false @playwright/test@1.58.2
-npx playwright install chromium
-npx playwright test tests/portfolio.spec.cjs
-```
-
-## Deployment
-
-GitHub Pages uses GitHub Actions to publish the static site from main. The deployment workflow includes the assets directory. Check [Actions](https://github.com/the999-Avinash/portfolio/actions) for current build, test and deployment status.
-
-## Author
-
-[Avinash Dubey](https://github.com/the999-Avinash)
+Public static demo: https://the999-avinash.github.io/portfolio/assets/nexus-ai/index.html

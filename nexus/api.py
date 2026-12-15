@@ -1,0 +1,121 @@
+import os
+import secrets
+import asyncio
+from collections import deque
+from time import monotonic
+from fastapi import Request
+from fastapi.responses import JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from nexus.github import import_public
+from pathlib import Path
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from nexus.core import Store, run_review
+from nexus.retrieval import hybrid_search
+
+class Source(BaseModel):
+    path: str = Field(min_length=1,max_length=240)
+    content: str = Field(max_length=100000)
+class Snapshot(BaseModel):
+    name: str = Field(min_length=1,max_length=100)
+    files: list[Source] = Field(min_length=1,max_length=100)
+class Review(BaseModel):
+    snapshot_id: str = Field(min_length=1,max_length=64)
+    query: str = Field(min_length=1,max_length=1000)
+    use_llm: bool = False
+    use_embeddings: bool = False
+class Search(BaseModel):
+    snapshot_id: str = Field(min_length=1,max_length=64)
+    query: str = Field(min_length=1,max_length=1000)
+    limit: int = Field(default=5,ge=1,le=20)
+    use_embeddings: bool = False
+class GithubImport(BaseModel):
+    repository: str = Field(min_length=3,max_length=140)
+    ref: str | None = Field(default=None,max_length=160)
+    limit: int = Field(default=20,ge=1,le=25)
+class Decision(BaseModel):
+    approve: bool
+
+def create_app(db_path=None):
+    hosted=os.getenv('NEXUS_HOSTED','0')=='1'
+    token=os.getenv('NEXUS_ACCESS_TOKEN','')
+    hosts=['localhost','127.0.0.1','testserver','[::1]']
+    extra=[h.strip() for h in os.getenv('NEXUS_ALLOWED_HOSTS','').split(',') if h.strip()]
+    if os.getenv('RENDER_EXTERNAL_HOSTNAME'): extra.append(os.environ['RENDER_EXTERNAL_HOSTNAME'])
+    if hosted and (len(token)<32 or not extra or any('*' in h or '/' in h for h in extra)):
+        raise RuntimeError('Hosted mode requires a strong 32+ character token and explicit allowed hostnames')
+    store=Store(db_path or os.getenv('NEXUS_DB','nexus.sqlite3'))
+    app=FastAPI(title='NEXUS AI',version='0.4.0',description='Single-workspace repository intelligence beta',docs_url=None if hosted else '/docs',redoc_url=None if hosted else '/redoc',openapi_url=None if hosted else '/openapi.json')
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts+extra)
+    requests=deque()
+    gate=asyncio.Semaphore(2)
+    remote_allowed=not hosted or os.getenv('NEXUS_ALLOW_REMOTE_AI','0')=='1'
+
+    @app.middleware('http')
+    async def guard(request:Request, call_next):
+        protected=request.url.path not in ('/','/health','/docs','/openapi.json','/redoc')
+        if protected and token:
+            supplied=request.headers.get('authorization','')
+            if not secrets.compare_digest(supplied.encode(),('Bearer '+token).encode()): return JSONResponse({'detail':'Unauthorized'},status_code=401)
+        if hosted and protected:
+            current=monotonic()
+            while requests and current-requests[0]>=60: requests.popleft()
+            if len(requests)>=60: return JSONResponse({'detail':'Rate limit reached'},status_code=429,headers={'Retry-After':'60'})
+            requests.append(current)
+        if request.method=='POST':
+            # Read bounded body before FastAPI parses it, even without Content-Length.
+            size=0; parts=[]
+            async for chunk in request.stream():
+                size+=len(chunk)
+                if size>2_000_000: return JSONResponse({'detail':'Request too large'},status_code=413)
+                parts.append(chunk)
+            request._body=b''.join(parts)
+        if hosted and protected:
+            if gate.locked(): return JSONResponse({'detail':'Workspace is busy'},status_code=429,headers={'Retry-After':'5'})
+            async with gate: response=await call_next(request)
+        else: response=await call_next(request)
+        response.headers['X-Content-Type-Options']='nosniff'
+        response.headers['Referrer-Policy']='no-referrer'
+        response.headers['Cache-Control']='no-store'
+        response.headers['X-Frame-Options']='DENY'
+        if hosted:
+            response.headers['Content-Security-Policy']="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+            response.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=()'
+        return response
+    def call(fn,*args,**kwargs):
+        try: return fn(*args,**kwargs)
+        except KeyError as exc: raise HTTPException(404,str(exc)) from exc
+        except ValueError as exc: raise HTTPException(400,str(exc)) from exc
+    @app.get('/')
+    def home(): return FileResponse(os.getenv('NEXUS_DASHBOARD') or Path(__file__).resolve().parents[1]/'web/index.html')
+    @app.get('/health')
+    def health(): return {'status':'ok','version':'0.4.0'}
+    @app.get('/snapshots')
+    def snapshots(): return call(store.list_snapshots)
+    @app.get('/snapshots/{snapshot_id}/reviews')
+    def history(snapshot_id:str): return call(store.list_reviews,snapshot_id)
+    @app.delete('/snapshots/{snapshot_id}')
+    def remove(snapshot_id:str): return call(store.delete_snapshot,snapshot_id)
+    @app.post('/snapshots',status_code=201)
+    def index(data:Snapshot): return call(store.index,data.name,[f.model_dump() for f in data.files])
+    @app.post('/github/import',status_code=201)
+    def github_import(data:GithubImport): return call(import_public,store,data.repository,data.ref,data.limit)
+    @app.post('/search')
+    def search(data:Search):
+        if data.use_embeddings and not remote_allowed: raise HTTPException(403,'Remote AI is disabled by the host')
+        return call(hybrid_search,store,data.snapshot_id,data.query,data.limit,data.use_embeddings)
+    @app.post('/reviews',status_code=201)
+    def review(data:Review):
+        if (data.use_llm or data.use_embeddings) and not remote_allowed: raise HTTPException(403,'Remote AI is disabled by the host')
+        return call(run_review,store,data.snapshot_id,data.query,data.use_llm,use_embeddings=data.use_embeddings)
+    @app.get('/reviews/{run_id}')
+    def get(run_id:str): return call(store.get,run_id)
+    @app.post('/reviews/{run_id}/decision')
+    def decision(run_id:str,data:Decision): return call(store.decide,run_id,data.approve)
+    @app.get('/reviews/{run_id}/export')
+    def export(run_id:str):
+        report=call(store.get,run_id)
+        if report['state']!='approved': raise HTTPException(409,'Report requires approval')
+        return report
+    return app
