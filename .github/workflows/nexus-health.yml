@@ -1,0 +1,27 @@
+name: NEXUS AI daily security health
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    timeout-minutes: 5
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify public health and access boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://nexus-ai-avinash-beta.onrender.com
+          curl --retry 2 --retry-delay 5 --max-time 75 -fsS "$base/health" > /tmp/nexus-health.json
+          python -c 'import json; x=json.load(open("/tmp/nexus-health.json")); assert x["status"]=="ok"; assert tuple(map(int,x["version"].split("."))) >= (0,4,2); print("Healthy release:", x["version"])'
+          curl -fsSI --max-time 30 "$base/" > /tmp/nexus-headers
+          grep -qi '^strict-transport-security: max-age=31536000' /tmp/nexus-headers
+          grep -qi '^content-security-policy:.*script-src.*sha256-' /tmp/nexus-headers
+          grep -qi '^cache-control: no-store' /tmp/nexus-headers
+          if grep -qi 'unsafe-inline' /tmp/nexus-headers; then exit 1; fi
+          test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$base/snapshots")" = 401
+          curl -fsS --max-time 30 "$base/config" | python -c 'import json,sys; x=json.load(sys.stdin); assert x["authentication_required"] and not x["remote_ai_enabled"]'
+          echo "Public security boundary passed"
