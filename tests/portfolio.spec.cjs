@@ -113,3 +113,26 @@ test('project catalog contains only six unique current repository links', async 
   expect(links.every(link => link.startsWith('https://github.com/the999-Avinash/'))).toBeTruthy();
   expect(links.some(link => link.endsWith('/backend-interview-challenge'))).toBeFalsy();
 });
+
+
+test('NEXUS public demo retrieves cited evidence and enforces approval', async ({page})=>{
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(url);
+  await page.getByRole('link',{name:'Explore NEXUS AI interactive demo'}).click();
+  await expect(page).toHaveURL(/assets\/nexus-ai\/index\.html$/);
+  await expect(page.getByRole('heading',{name:'Understand code. Review with evidence.'})).toBeVisible();
+  await page.getByRole('button',{name:'Run review'}).click();
+  await expect(page.locator('#result')).toContainText('auth.py:1-3');
+  await expect(page.locator('#result')).toContainText('Review incomplete implementation');
+  await expect(page.getByRole('button',{name:'Export JSON'})).toBeDisabled();
+  await page.getByRole('button',{name:'Approve report'}).click();
+  await expect(page.locator('#state')).toHaveText('Report approved');
+  await expect(page.getByRole('button',{name:'Export JSON'})).toBeEnabled();
+  await page.getByRole('button',{name:'Try payment query'}).click();
+  await expect(page.locator('#result')).toContainText('checkout.py');
+  await page.getByRole('button',{name:'Reject report'}).click();
+  await expect(page.getByRole('button',{name:'Export JSON'})).toBeDisabled();
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  expect(errors).toEqual([]);
+});
