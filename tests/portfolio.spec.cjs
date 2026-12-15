@@ -8,12 +8,13 @@ test('desktop portfolio renders and filters projects', async ({ page }) => {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(url);
   await expect(page.locator('h1')).toContainText('Beyond the');
-  await expect(page.locator('.project:visible')).toHaveCount(6);
+  await expect(page.locator('.project:visible')).toHaveCount(7);
   await page.getByRole('button', { name: 'AI', exact: true }).click();
-  await expect(page.locator('.project:visible')).toHaveCount(1);
-  await expect(page.locator('.project:visible')).toContainText('Music Generation System');
+  await expect(page.locator('.project:visible')).toHaveCount(2);
+  await expect(page.locator('.project:visible').filter({hasText:'Music Generation System'})).toHaveCount(1);
+  await expect(page.locator('.project:visible').filter({hasText:'NEXUS AI'})).toHaveCount(1);
   await page.getByRole('button', { name: 'All', exact: true }).click();
-  await expect(page.locator('.project:visible')).toHaveCount(6);
+  await expect(page.locator('.project:visible')).toHaveCount(7);
   expect(errors).toEqual([]);
 });
 
@@ -105,12 +106,14 @@ test('keyboard navigation and reduced motion remain accessible', async ({page})=
   await expect(page.getByRole('button',{name:'Gmail',exact:true})).toBeFocused();
 });
 
-test('project catalog contains only six unique current repository links', async ({page}) => {
+test('project catalog includes seven source links and the NEXUS demo and cloud workspace', async ({page}) => {
   await page.goto(url);
   const links = await page.locator('.project a').evaluateAll(nodes => nodes.map(node => node.getAttribute('href')));
-  expect(links).toHaveLength(6);
-  expect(new Set(links).size).toBe(6);
-  expect(links.every(link => link.startsWith('https://github.com/the999-Avinash/'))).toBeTruthy();
+  expect(links).toHaveLength(9);
+  expect(new Set(links).size).toBe(9);
+  expect(links.filter(link => link.startsWith('https://github.com/the999-Avinash/'))).toHaveLength(7);
+  expect(links).toContain('assets/nexus-ai/index.html');
+  expect(links).toContain('https://nexus-ai-avinash-beta.onrender.com/');
   expect(links.some(link => link.endsWith('/backend-interview-challenge'))).toBeFalsy();
 });
 
