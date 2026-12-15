@@ -1,4 +1,4 @@
-# NEXUS AI v0.4.2 — Render beta deployment
+# NEXUS AI v0.5.0 — Render beta deployment
 
 Isolated deployment source for Avinash Dubey's repository intelligence project. This branch is separate from the portfolio website.
 
@@ -21,3 +21,7 @@ The readiness endpoint checks SQLite connectivity. `/config` exposes only public
 ## Security release gate
 
 This is a protected single-workspace beta, not a multi-tenant production service. The application requires a bearer token, rejects invalid hostnames, bounds authenticated requests, limits concurrency and rate, sets hash-based CSP and HSTS, and suppresses validation input echo. CI checks authentication, headers, request bounds, invalid import URLs, approval and deletion. Remote AI is disabled on the hosted service. No external penetration test, permanent storage, backup recovery, or tenant isolation has been verified; do not onboard untrusted customers until these gates are satisfied.
+
+## Candidate launch controls
+
+Invite-only isolated workspaces and optional PostgreSQL storage. See [operations and recovery runbook](docs/operations.md). SQLite remains the default; no automatic production data migration. Model reports use exact-citation validation; live adversarial model evaluation remains unverified.

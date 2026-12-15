@@ -5,7 +5,7 @@ import re
 import secrets
 import sqlite3
 import asyncio
-from collections import deque
+from collections import deque, defaultdict
 from time import monotonic
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -18,6 +18,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from nexus.core import Store, run_review
 from nexus.retrieval import hybrid_search
+from nexus.workspaces import Workspaces
 
 class Source(BaseModel):
     path: str = Field(min_length=1,max_length=240)
@@ -50,8 +51,9 @@ def create_app(db_path=None):
     if os.getenv('RENDER_EXTERNAL_HOSTNAME'): extra.append(os.environ['RENDER_EXTERNAL_HOSTNAME'])
     if hosted and (len(token)<32 or not extra or any('*' in h or '/' in h for h in extra)):
         raise RuntimeError('Hosted mode requires a strong 32+ character token and explicit allowed hostnames')
-    store=Store(db_path or os.getenv('NEXUS_DB','nexus.sqlite3'))
-    app=FastAPI(title='NEXUS AI',version='0.4.2',description='Single-workspace repository intelligence beta',docs_url=None if hosted else '/docs',redoc_url=None if hosted else '/redoc',openapi_url=None if hosted else '/openapi.json')
+    workspaces=Workspaces(token,db_path or os.getenv('NEXUS_DB','nexus.sqlite3'),configured=os.getenv('NEXUS_WORKSPACE_HASHES',''),database_url=os.getenv('NEXUS_DATABASE_URL',''),hosted=hosted)
+    store=workspaces.stores['owner']
+    app=FastAPI(title='NEXUS AI',version='0.5.0',description='Invite-only repository intelligence beta',docs_url=None if hosted else '/docs',redoc_url=None if hosted else '/redoc',openapi_url=None if hosted else '/openapi.json')
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts+extra)
     dashboard=Path(os.getenv('NEXUS_DASHBOARD') or Path(__file__).resolve().parents[1]/'web/index.html')
     # CSP hashes bind allowed inline script/style to the shipped dashboard bytes.
@@ -59,7 +61,7 @@ def create_app(db_path=None):
     def csp_hashes(tag):
         return ' '.join("'sha256-"+base64.b64encode(hashlib.sha256(x.encode()).digest()).decode()+"'" for x in re.findall(r'<'+tag+r'>(.*?)</'+tag+r'>',html,re.S))
     policy=("default-src 'none'; script-src "+(csp_hashes('script') or "'none'")+"; style-src "+(csp_hashes('style') or "'none'")+"; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'")
-    requests=deque()
+    requests=defaultdict(deque)
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, exc):
         # Avoid reflecting source text, credentials or other submitted values.
@@ -92,16 +94,19 @@ def create_app(db_path=None):
     @app.middleware('http')
     async def guard(request:Request, call_next):
         protected=request.url.path not in ('/','/health','/config','/docs','/openapi.json','/redoc')
-        if protected and token:
-            supplied=request.headers.get('authorization','')
-            if not secrets.compare_digest(supplied.encode(),('Bearer '+token).encode()):
+        if protected:
+            workspace=workspaces.authenticate(request.headers.get('authorization',''))
+            if workspace is None:
                 return secure(JSONResponse({'detail':'Unauthorized'},status_code=401,headers={'WWW-Authenticate':'Bearer'}))
+            request.state.store=workspaces.stores[workspace]
+            request.state.workspace=workspace
         if hosted and protected:
             current=monotonic()
-            while requests and current-requests[0]>=60: requests.popleft()
-            if len(requests)>=60:
+            budget=requests[request.state.workspace]
+            while budget and current-budget[0]>=60: budget.popleft()
+            if len(budget)>=60:
                 return secure(JSONResponse({'detail':'Rate limit reached'},status_code=429,headers={'Retry-After':'60'}))
-            requests.append(current)
+            budget.append(current)
             if gate.locked():
                 return secure(JSONResponse({'detail':'Workspace is busy'},status_code=429,headers={'Retry-After':'5'}))
             async with gate:
@@ -119,37 +124,37 @@ def create_app(db_path=None):
     def health():
         try:
             with store.db() as db: db.execute('SELECT 1').fetchone()
-        except sqlite3.Error:
-            return JSONResponse({'status':'unavailable','version':'0.4.2'},status_code=503)
-        return {'status':'ok','version':'0.4.2'}
+        except Exception:
+            return JSONResponse({'status':'unavailable','version':'0.5.0'},status_code=503)
+        return {'status':'ok','version':'0.5.0'}
     @app.get('/config')
     def config():
-        return {'hosted':hosted,'authentication_required':bool(token),'remote_ai_enabled':remote_allowed,'storage':'ephemeral' if os.getenv('RENDER') or os.getenv('NEXUS_DB','').startswith('/tmp/') else 'local'}
+        return {'hosted':hosted,'authentication_required':bool(token or workspaces.entries),'remote_ai_enabled':remote_allowed,'storage':'postgresql' if workspaces.database_url else ('ephemeral' if os.getenv('RENDER') or os.getenv('NEXUS_DB','').startswith('/tmp/') else 'local'),'workspace_mode':'invite_only'}
     @app.get('/snapshots')
-    def snapshots(): return call(store.list_snapshots)
+    def snapshots(request:Request): return call(request.state.store.list_snapshots)
     @app.get('/snapshots/{snapshot_id}/reviews')
-    def history(snapshot_id:str): return call(store.list_reviews,snapshot_id)
+    def history(snapshot_id:str,request:Request): return call(request.state.store.list_reviews,snapshot_id)
     @app.delete('/snapshots/{snapshot_id}')
-    def remove(snapshot_id:str): return call(store.delete_snapshot,snapshot_id)
+    def remove(snapshot_id:str,request:Request): return call(request.state.store.delete_snapshot,snapshot_id)
     @app.post('/snapshots',status_code=201)
-    def index(data:Snapshot): return call(store.index,data.name,[f.model_dump() for f in data.files])
+    def index(data:Snapshot,request:Request): return call(request.state.store.index,data.name,[f.model_dump() for f in data.files])
     @app.post('/github/import',status_code=201)
-    def github_import(data:GithubImport): return call(import_public,store,data.repository,data.ref,data.limit)
+    def github_import(data:GithubImport,request:Request): return call(import_public,request.state.store,data.repository,data.ref,data.limit)
     @app.post('/search')
-    def search(data:Search):
+    def search(data:Search,request:Request):
         if data.use_embeddings and not remote_allowed: raise HTTPException(403,'Remote AI is disabled by the host')
-        return call(hybrid_search,store,data.snapshot_id,data.query,data.limit,data.use_embeddings)
+        return call(hybrid_search,request.state.store,data.snapshot_id,data.query,data.limit,data.use_embeddings)
     @app.post('/reviews',status_code=201)
-    def review(data:Review):
+    def review(data:Review,request:Request):
         if (data.use_llm or data.use_embeddings) and not remote_allowed: raise HTTPException(403,'Remote AI is disabled by the host')
-        return call(run_review,store,data.snapshot_id,data.query,data.use_llm,use_embeddings=data.use_embeddings)
+        return call(run_review,request.state.store,data.snapshot_id,data.query,data.use_llm,use_embeddings=data.use_embeddings)
     @app.get('/reviews/{run_id}')
-    def get(run_id:str): return call(store.get,run_id)
+    def get(run_id:str,request:Request): return call(request.state.store.get,run_id)
     @app.post('/reviews/{run_id}/decision')
-    def decision(run_id:str,data:Decision): return call(store.decide,run_id,data.approve)
+    def decision(run_id:str,data:Decision,request:Request): return call(request.state.store.decide,run_id,data.approve)
     @app.get('/reviews/{run_id}/export')
-    def export(run_id:str):
-        report=call(store.get,run_id)
+    def export(run_id:str,request:Request):
+        report=call(request.state.store.get,run_id)
         if report['state']!='approved': raise HTTPException(409,'Report requires approval')
         return report
     return app
