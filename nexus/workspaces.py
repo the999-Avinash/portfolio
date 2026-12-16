@@ -18,7 +18,7 @@ class Workspaces:
         owner_digest=hashlib.sha256(owner_token.encode()).hexdigest() if owner_token else None
         seen={owner_digest}
         for name,digest in raw.items():
-            if name=='owner' or not re.fullmatch(r'[a-z][a-z0-9_]{0,31}',name) or not isinstance(digest,str) or not re.fullmatch(r'[0-9a-f]{64}',digest) or digest in seen:
+            if name=='owner' or name.startswith('acct_') or not re.fullmatch(r'[a-z][a-z0-9_]{0,31}',name) or not isinstance(digest,str) or not re.fullmatch(r'[0-9a-f]{64}',digest) or digest in seen:
                 raise ValueError('Invalid or duplicate workspace configuration')
             seen.add(digest)
             self.entries[name]=digest

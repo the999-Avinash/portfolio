@@ -1,4 +1,4 @@
-# NEXUS AI v0.6.0 — Render beta deployment
+# NEXUS AI v0.7.0 — Render beta deployment
 
 Isolated deployment source for Avinash Dubey's repository intelligence project. This branch is separate from the portfolio website.
 
@@ -29,3 +29,11 @@ Invite-only isolated workspaces and optional PostgreSQL storage. See [operations
 ## Requirements-driven patch proposals
 
 Index exact LF source files ending in a newline. Existing snapshots must be re-indexed to populate exact originals. `/fixes` accepts a requirement, acceptance criteria and up to three exact replacement edits (one per file), or optional configured remote model proposals. Source is never modified or executed. Python AST checks are syntax-only; acceptance tests remain unverified. Approval gates `/reviews/{id}/patch`. Compare original SHA-256 before applying. `/usage` tracks attempted reviews/fixes per UTC month; deletion does not reset the quota. Operator-configured limits are not billing or public signup. Failed fix attempts after reservation also count. No commercial subscriptions activated.
+
+## Account and subscription development
+
+Registration is disabled by default. When enabled, new accounts need owner approval; password hashes use salted scrypt, sessions expire after 24 hours, and suspension revokes sessions. Each account has a separate workspace. Plans are operator-granted entitlements, not financial subscriptions. A plan request cannot unlock paid limits. Cancellation downgrades to free immediately. No funds are collected, no merchant integration is enabled. Production account enablement requires persistent PostgreSQL, email verification, recovery, abuse controls, billing reconciliation and independent security review.
+
+## Local approved patch application
+
+Export approved report JSON, then run `python -m nexus.apply_patch report.json --repo /path/to/clean/repository` for a dry-run including exact hashes. Add `--apply` to modify only the declared files. No project code is executed, no commit or push is performed. Review git diff and run trusted project tests before committing. The hosted API never invokes this tool.

@@ -20,6 +20,7 @@ from nexus.core import Store, run_review, QuotaExceeded
 from nexus.fixes import propose
 from nexus.retrieval import hybrid_search
 from nexus.workspaces import Workspaces
+from nexus.accounts import Accounts, PLANS
 
 class Source(BaseModel):
     path: str = Field(min_length=1,max_length=240)
@@ -51,6 +52,15 @@ class FixRequest(BaseModel):
     criteria: list[str] = Field(min_length=1,max_length=8)
     edits: list[Edit] = Field(default_factory=list,max_length=3)
     use_llm: bool = False
+class Credentials(BaseModel):
+    email: str = Field(min_length=3,max_length=254)
+    password: str = Field(min_length=12,max_length=128)
+class PlanRequest(BaseModel):
+    plan: str = Field(max_length=20)
+class AccountAction(BaseModel):
+    action: str = Field(max_length=20)
+    plan: str = Field(default='free',max_length=20)
+    days: int = Field(default=30,ge=1,le=365)
 class Decision(BaseModel):
     approve: bool
 
@@ -64,7 +74,13 @@ def create_app(db_path=None):
         raise RuntimeError('Hosted mode requires a strong 32+ character token and explicit allowed hostnames')
     workspaces=Workspaces(token,db_path or os.getenv('NEXUS_DB','nexus.sqlite3'),configured=os.getenv('NEXUS_WORKSPACE_HASHES',''),database_url=os.getenv('NEXUS_DATABASE_URL',''),hosted=hosted)
     store=workspaces.stores['owner']
-    app=FastAPI(title='NEXUS AI',version='0.6.0',description='Invite-only repository intelligence beta',docs_url=None if hosted else '/docs',redoc_url=None if hosted else '/redoc',openapi_url=None if hosted else '/openapi.json')
+    accounts_enabled=os.getenv('NEXUS_ENABLE_ACCOUNTS','0')=='1'
+    if accounts_enabled and hosted and not workspaces.database_url:
+        raise RuntimeError('Hosted accounts require persistent PostgreSQL')
+    accounts=Accounts(store,workspaces,db_path or os.getenv('NEXUS_DB','nexus.sqlite3'),enabled=accounts_enabled)
+    auth_budget=deque()
+    auth_gate=asyncio.Semaphore(1)
+    app=FastAPI(title='NEXUS AI',version='0.7.0',description='Invite-only repository intelligence beta',docs_url=None if hosted else '/docs',redoc_url=None if hosted else '/redoc',openapi_url=None if hosted else '/openapi.json')
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts+extra)
     dashboard=Path(os.getenv('NEXUS_DASHBOARD') or Path(__file__).resolve().parents[1]/'web/index.html')
     # CSP hashes bind allowed inline script/style to the shipped dashboard bytes.
@@ -104,9 +120,18 @@ def create_app(db_path=None):
 
     @app.middleware('http')
     async def guard(request:Request, call_next):
+        if request.url.path in ('/auth/register','/auth/login'):
+            if not accounts_enabled: return secure(JSONResponse({'detail':'Accounts disabled'},status_code=404))
+            current=monotonic()
+            while auth_budget and current-auth_budget[0]>=60: auth_budget.popleft()
+            if len(auth_budget)>=15 or auth_gate.locked():
+                return secure(JSONResponse({'detail':'Authentication rate limit'},status_code=429))
+            auth_budget.append(current)
+            async with auth_gate: return secure(await dispatch_bounded(request,call_next))
         protected=request.url.path not in ('/','/health','/config','/docs','/openapi.json','/redoc')
         if protected:
             workspace=workspaces.authenticate(request.headers.get('authorization',''))
+            if workspace is None: workspace=accounts.authenticate(request.headers.get('authorization',''))
             if workspace is None:
                 return secure(JSONResponse({'detail':'Unauthorized'},status_code=401,headers={'WWW-Authenticate':'Bearer'}))
             request.state.store=workspaces.stores[workspace]
@@ -137,11 +162,42 @@ def create_app(db_path=None):
         try:
             with store.db() as db: db.execute('SELECT 1').fetchone()
         except Exception:
-            return JSONResponse({'status':'unavailable','version':'0.6.0'},status_code=503)
-        return {'status':'ok','version':'0.6.0'}
+            return JSONResponse({'status':'unavailable','version':'0.7.0'},status_code=503)
+        return {'status':'ok','version':'0.7.0'}
     @app.get('/config')
     def config():
-        return {'hosted':hosted,'authentication_required':bool(token or workspaces.entries),'remote_ai_enabled':remote_allowed,'storage':'postgresql' if workspaces.database_url else ('ephemeral' if os.getenv('RENDER') or os.getenv('NEXUS_DB','').startswith('/tmp/') else 'local'),'workspace_mode':'invite_only'}
+        return {'hosted':hosted,'authentication_required':bool(token or workspaces.entries),'remote_ai_enabled':remote_allowed,'storage':'postgresql' if workspaces.database_url else ('ephemeral' if os.getenv('RENDER') or os.getenv('NEXUS_DB','').startswith('/tmp/') else 'local'),'workspace_mode':'invite_only','accounts_enabled':accounts_enabled,'payment_enabled':False}
+    def customer(request):
+        name=request.state.workspace
+        if not name.startswith('acct_'): raise HTTPException(403,'Customer account required')
+        return name
+    def administrator(request):
+        # Local unauthenticated mode must never expose administration.
+        if not token or request.state.workspace!='owner': raise HTTPException(403,'Owner required')
+    @app.post('/auth/register',status_code=202)
+    def register(data:Credentials): return call(accounts.register,data.email,data.password)
+    @app.post('/auth/login')
+    def login(data:Credentials):
+        try: return accounts.login(data.email,data.password)
+        except ValueError: raise HTTPException(401,'Invalid credentials or account unavailable')
+    @app.post('/auth/logout')
+    def logout(request:Request):
+        customer(request)
+        return accounts.logout(request.headers.get('authorization',''))
+    @app.get('/account')
+    def account(request:Request): return call(accounts.profile,customer(request))
+    @app.get('/plans')
+    def plans(request:Request): return {'plans':PLANS,'payment_enabled':False}
+    @app.post('/account/plan')
+    def plan(data:PlanRequest,request:Request): return call(accounts.request_plan,customer(request),data.plan)
+    @app.get('/admin/accounts')
+    def list_accounts(request:Request):
+        administrator(request)
+        return accounts.list_accounts()
+    @app.post('/admin/accounts/{name}')
+    def admin_account(name:str,data:AccountAction,request:Request):
+        administrator(request)
+        return call(accounts.admin_update,name,data.action,data.plan,data.days)
     @app.get('/usage')
     def usage(request:Request): return request.state.store.usage()
     @app.post('/fixes',status_code=201)
