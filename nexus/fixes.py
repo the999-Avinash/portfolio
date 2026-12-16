@@ -53,8 +53,8 @@ def propose(store,snapshot,requirement,criteria,edits=None,use_llm=False,provide
             except (SyntaxError,ValueError,RecursionError) as exc: raise ValueError('Proposed Python code is not syntactically valid') from exc
             check='python_ast_parse_passed'
         diff=''.join(difflib.unified_diff(original.splitlines(keepends=True),updated.splitlines(keepends=True),fromfile='a/'+path,tofile='b/'+path))
-        changes.append({'path':path,'original_sha256':hashlib.sha256(original.encode()).hexdigest(),'candidate_sha256':hashlib.sha256(updated.encode()).hexdigest(),'diff':diff,'static_check':check})
+        changes.append({'path':path,'original_sha256':hashlib.sha256(original.encode()).hexdigest(),'candidate_sha256':hashlib.sha256(updated.encode()).hexdigest(),'candidate':updated,'diff':diff,'static_check':check})
     run=uuid.uuid4().hex
-    report={'run_id':run,'snapshot_id':snapshot,'query':requirement,'mode':mode,'kind':'fix_proposal','summary':'Proposed edits prepared; no source files were modified and no project tests were executed.','acceptance_criteria':[{'criterion':c,'status':'unverified'} for c in criteria],'changes':changes,'evidence':evidence,'findings':analyze(evidence),'agents':[],'limitations':['Human approval is required for patch export','Apply only against the exact original file hashes','Static syntax checks do not prove behavior','Run build and acceptance tests in your own isolated environment']}
+    report={'run_id':run,'snapshot_id':snapshot,'query':requirement,'mode':mode,'kind':'fix_proposal','origin':store.origin(snapshot),'summary':'Proposed edits prepared; no source files were modified and no project tests were executed.','acceptance_criteria':[{'criterion':c,'status':'unverified'} for c in criteria],'changes':changes,'evidence':evidence,'findings':analyze(evidence),'agents':[],'limitations':['Human approval is required for patch export','Apply only against the exact original file hashes','Static syntax checks do not prove behavior','Run build and acceptance tests in your own isolated environment']}
     store.save(run,snapshot,report)
     return store.get(run)

@@ -1,8 +1,8 @@
-# NEXUS AI v0.7.1 — Render beta deployment
+# NEXUS AI v0.8.0 — Render beta deployment
 
 Isolated deployment source for Avinash Dubey's repository intelligence project. This branch is separate from the portfolio website.
 
-Single-workspace, read-only beta: local hybrid retrieval, specialist review modules, bounded public GitHub import, approval and JSON export. No arbitrary execution or repository writes.
+Protected cloud beta: local hybrid retrieval, specialist review modules, bounded public GitHub import, change proposals, approval and export. Local CLI tools support authorized private repository import, draft PR creation and trusted Python tests. Hosted customer-code execution and repository writes remain disabled.
 
 ## Hosted operation
 
@@ -20,7 +20,7 @@ The readiness endpoint checks SQLite connectivity. `/config` exposes only public
 
 ## Security release gate
 
-This is a protected single-workspace beta, not a multi-tenant production service. The application requires a bearer token, rejects invalid hostnames, bounds authenticated requests, limits concurrency and rate, sets hash-based CSP and HSTS, and suppresses validation input echo. CI checks authentication, headers, request bounds, invalid import URLs, approval and deletion. Remote AI is disabled on the hosted service. No external penetration test, permanent storage, backup recovery, or tenant isolation has been verified; do not onboard untrusted customers until these gates are satisfied.
+This is a protected single-workspace beta, not a multi-tenant production service. The application requires a bearer token, rejects invalid hostnames, bounds authenticated requests, limits concurrency and rate, sets hash-based CSP and HSTS, and suppresses validation input echo. CI checks authentication, headers, request bounds, invalid import URLs, approval and deletion. Remote AI is disabled on the hosted service. Synthetic CI tests cover workspace isolation and backup recovery, but no external penetration test, permanent hosted storage, or production recovery drill has been verified; do not onboard untrusted customers until these gates are satisfied.
 
 ## Candidate launch controls
 
@@ -45,3 +45,19 @@ Export approved report JSON, then run `python -m nexus.apply_patch report.json -
 ## Workspace interface
 
 The dashboard uses separate Projects, Code review, Change proposals and Settings views, a responsive layout, real project and allowance indicators, and a hosted CSP-compatible browser lifecycle test. Credentials stay in memory and clearing a token resets the report and workspace state. No feature access or billing configuration is changed by the redesign.
+
+## Local GitHub workflow
+
+Private imports are supported only via an explicit local CLI with a repository-scoped credential; the hosted importer remains public-only. Use `NEXUS_GITHUB_TOKEN` in your local environment (never commit it). `python -m nexus.github_local import owner/repo --db nexus.sqlite3` imports an immutable revision. Run Nexus locally against that same database, propose a fix and export the approved JSON. `python -m nexus.github_local draft-pr owner/repo --base main --report report.json` dry-runs repository, source and candidate hashes. Add `--publish` and type the exact repository name to create a new branch and draft PR, never merge or overwrite base. Actual GitHub calls require a token scoped to the intended repository with Contents and Pull requests permissions; CI mocks those calls. Source from private repositories stays local unless explicitly sent to a configured model. No customer code execution is enabled on the hosted server. A developer-owned synthetic fixture demonstrates a failing test followed by a passing test after an approved fix.
+
+## Email verification and password recovery
+
+Hosted account activation additionally requires operator-supplied NEXUS_SMTP_HOST, NEXUS_SMTP_FROM, NEXUS_SMTP_USER and NEXUS_SMTP_PASSWORD for SMTP over TLS (port 465). Request email verification after registration; owner approval is blocked until verification succeeds. Single-use hashed codes expire in 15 minutes, and successful password reset revokes all sessions. Account existence is not disclosed in the send response. Actual mail delivery remains unverified; test callbacks are used in CI. No credentials are configured by this change.
+
+## Local test runner
+
+Use `python -m nexus.local_runner --report approved.json --repo /path/to/clean/repo --image sha256:...` with a trusted, locally available Python image ID. It verifies hashes, stages only bounded tracked text source in a temporary directory, runs Python `unittest` with network disabled, read-only mount, non-root user and resource limits, and does not modify the checkout. It deliberately does not install dependencies or accept arbitrary commands. Docker is not a security boundary for hostile multi-tenant code; use only repositories you trust on a machine you control. No hosted execution endpoint exists. CI executes only its developer-authored fixture.
+
+## Sandbox payment reconciliation
+
+`nexus/billing_ledger.py` binds explicitly created test subscriptions to a registered account, verifies signed notifications, deduplicates event IDs and body hashes, and retrieves current status from the sandbox provider before recording it. It never grants entitlements or collects real payments; no public webhook or checkout is enabled. CI uses synthetic provider responses. Real merchant setup, verified live billing, refunds, tax/compliance and payment-to-entitlement reconciliation remain commercial launch gates.

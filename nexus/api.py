@@ -21,6 +21,7 @@ from nexus.fixes import propose
 from nexus.retrieval import hybrid_search
 from nexus.workspaces import Workspaces
 from nexus.accounts import Accounts, PLANS
+from nexus.email_delivery import configured_mailer
 
 class Source(BaseModel):
     path: str = Field(min_length=1,max_length=240)
@@ -55,6 +56,12 @@ class FixRequest(BaseModel):
 class Credentials(BaseModel):
     email: str = Field(min_length=3,max_length=254)
     password: str = Field(min_length=12,max_length=128)
+class EmailRequest(BaseModel):
+    email: str = Field(min_length=3,max_length=254)
+class CodeRequest(BaseModel):
+    code: str = Field(min_length=32,max_length=128)
+class ResetRequest(CodeRequest):
+    password: str = Field(min_length=12,max_length=128)
 class PlanRequest(BaseModel):
     plan: str = Field(max_length=20)
 class AccountAction(BaseModel):
@@ -77,10 +84,12 @@ def create_app(db_path=None):
     accounts_enabled=os.getenv('NEXUS_ENABLE_ACCOUNTS','0')=='1'
     if accounts_enabled and hosted and not workspaces.database_url:
         raise RuntimeError('Hosted accounts require persistent PostgreSQL')
-    accounts=Accounts(store,workspaces,db_path or os.getenv('NEXUS_DB','nexus.sqlite3'),enabled=accounts_enabled)
+    mailer=configured_mailer() if accounts_enabled else None
+    if hosted and accounts_enabled and not mailer: raise RuntimeError('Hosted accounts require configured email verification')
+    accounts=Accounts(store,workspaces,db_path or os.getenv('NEXUS_DB','nexus.sqlite3'),enabled=accounts_enabled,mailer=mailer)
     auth_budget=deque()
     auth_gate=asyncio.Semaphore(1)
-    app=FastAPI(title='NEXUS AI',version='0.7.1',description='Invite-only repository intelligence beta',docs_url=None if hosted else '/docs',redoc_url=None if hosted else '/redoc',openapi_url=None if hosted else '/openapi.json')
+    app=FastAPI(title='NEXUS AI',version='0.8.0',description='Invite-only repository intelligence beta',docs_url=None if hosted else '/docs',redoc_url=None if hosted else '/redoc',openapi_url=None if hosted else '/openapi.json')
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts+extra)
     dashboard=Path(os.getenv('NEXUS_DASHBOARD') or Path(__file__).resolve().parents[1]/'web/index.html')
     # CSP hashes bind allowed inline script/style to the shipped dashboard bytes.
@@ -120,7 +129,7 @@ def create_app(db_path=None):
 
     @app.middleware('http')
     async def guard(request:Request, call_next):
-        if request.url.path in ('/auth/register','/auth/login'):
+        if request.url.path in ('/auth/register','/auth/login','/auth/send-verification','/auth/verify','/auth/forgot-password','/auth/reset-password'):
             if not accounts_enabled: return secure(JSONResponse({'detail':'Accounts disabled'},status_code=404))
             current=monotonic()
             while auth_budget and current-auth_budget[0]>=60: auth_budget.popleft()
@@ -162,11 +171,11 @@ def create_app(db_path=None):
         try:
             with store.db() as db: db.execute('SELECT 1').fetchone()
         except Exception:
-            return JSONResponse({'status':'unavailable','version':'0.7.1'},status_code=503)
-        return {'status':'ok','version':'0.7.1'}
+            return JSONResponse({'status':'unavailable','version':'0.8.0'},status_code=503)
+        return {'status':'ok','version':'0.8.0'}
     @app.get('/config')
     def config():
-        return {'hosted':hosted,'authentication_required':bool(token or workspaces.entries),'remote_ai_enabled':remote_allowed,'storage':'postgresql' if workspaces.database_url else ('ephemeral' if os.getenv('RENDER') or os.getenv('NEXUS_DB','').startswith('/tmp/') else 'local'),'workspace_mode':'invite_only','accounts_enabled':accounts_enabled,'payment_enabled':False}
+        return {'hosted':hosted,'authentication_required':bool(token or workspaces.entries),'remote_ai_enabled':remote_allowed,'storage':'postgresql' if workspaces.database_url else ('ephemeral' if os.getenv('RENDER') or os.getenv('NEXUS_DB','').startswith('/tmp/') else 'local'),'workspace_mode':'invite_only','accounts_enabled':accounts_enabled,'email_actions_enabled':bool(mailer),'payment_enabled':False}
     def customer(request):
         name=request.state.workspace
         if not name.startswith('acct_'): raise HTTPException(403,'Customer account required')
@@ -180,6 +189,14 @@ def create_app(db_path=None):
     def login(data:Credentials):
         try: return accounts.login(data.email,data.password)
         except ValueError: raise HTTPException(401,'Invalid credentials or account unavailable')
+    @app.post('/auth/send-verification',status_code=202)
+    def send_verification(data:EmailRequest): return call(accounts.issue_code,data.email,'verify')
+    @app.post('/auth/verify')
+    def verify_email(data:CodeRequest): return call(accounts.consume_code,data.code,'verify')
+    @app.post('/auth/forgot-password',status_code=202)
+    def forgot_password(data:EmailRequest): return call(accounts.issue_code,data.email,'reset')
+    @app.post('/auth/reset-password')
+    def reset_password(data:ResetRequest): return call(accounts.consume_code,data.code,'reset',data.password)
     @app.post('/auth/logout')
     def logout(request:Request):
         customer(request)
