@@ -31,6 +31,8 @@ def safe_text(text):
     if SECRET.search(text): raise ValueError('Potential embedded credential: remove before indexing')
     return text
 
+class QuotaExceeded(ValueError): pass
+
 class Store:
     def __init__(self, path, *, max_snapshots=100, max_runs=500):
         self.path = str(path)
@@ -39,6 +41,8 @@ class Store:
         with self.db() as db:
             db.executescript('''CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY, name TEXT, created TEXT);
             CREATE TABLE IF NOT EXISTS chunks(snapshot TEXT, path TEXT, start INTEGER, end INTEGER, body TEXT, PRIMARY KEY(snapshot,path,start));
+            CREATE TABLE IF NOT EXISTS source_files(snapshot TEXT,path TEXT,body TEXT,PRIMARY KEY(snapshot,path));
+            CREATE TABLE IF NOT EXISTS usage_month(month TEXT PRIMARY KEY,count INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, snapshot TEXT, state TEXT, report TEXT, created TEXT);
             CREATE TABLE IF NOT EXISTS events(run TEXT, state TEXT, at TEXT);
             CREATE TABLE IF NOT EXISTS vectors(snapshot TEXT,path TEXT,start INTEGER,model TEXT,vector BLOB,
@@ -65,6 +69,7 @@ class Store:
                 raise ValueError('Snapshot capacity reached; delete an old snapshot')
             db.execute('INSERT OR IGNORE INTO snapshots VALUES(?,?,?)',(digest,name,now()))
             for path,body in clean:
+                db.execute('INSERT OR IGNORE INTO source_files VALUES(?,?,?)',(digest,path,body))
                 lines=body.splitlines() or ['']
                 for i in range(0,len(lines),32):
                     segment='\n'.join(lines[max(0,i-4):i+32]); start=max(0,i-4)+1; end=min(i+32,len(lines))
@@ -92,6 +97,7 @@ class Store:
             db.execute('DELETE FROM runs WHERE snapshot=?',(snapshot,))
             db.execute('DELETE FROM vectors WHERE snapshot=?',(snapshot,))
             db.execute('DELETE FROM chunks WHERE snapshot=?',(snapshot,))
+            db.execute('DELETE FROM source_files WHERE snapshot=?',(snapshot,))
             db.execute('DELETE FROM snapshots WHERE id=?',(snapshot,))
         return {'deleted':True,'snapshot_id':snapshot}
     def cached_vectors(self,snapshot,model):
@@ -115,6 +121,26 @@ class Store:
             length=sum(d.values()); score=sum(math.log(1+(n-df[t]+.5)/(df[t]+.5)) * (d[t]*2.2)/(d[t]+1.2*(.25+.75*length/avg)) for t in q if d[t]);
             if score>0: scored.append({**row,'score':round(score,4),'citation':f"{row['path']}:{row['start']}-{row['end']}"})
         return sorted(scored,key=lambda x:(-x['score'],x['path'],x['start']))[:limit]
+    def source_file(self,snapshot,path):
+        with self.db() as db:
+            row=db.execute('SELECT body FROM source_files WHERE snapshot=? AND path=?',(snapshot,path)).fetchone()
+            if row is None: raise KeyError('Original file unavailable; re-index the exact source')
+            return row['body']
+    def usage(self):
+        month=now()[:7]
+        with self.db() as db:
+            row=db.execute('SELECT count FROM usage_month WHERE month=?',(month,)).fetchone()
+        used=row[0] if row else 0
+        limit=getattr(self,'monthly_limit',100)
+        return {'month':month,'used':used,'limit':limit,'remaining':max(0,limit-used)}
+    def reserve_review(self):
+        month=now()[:7]
+        with self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row=db.execute('SELECT count FROM usage_month WHERE month=?',(month,)).fetchone()
+            if row and row[0]>=getattr(self,'monthly_limit',100): raise QuotaExceeded('Monthly review limit reached')
+            if row: db.execute('UPDATE usage_month SET count=count+1 WHERE month=?',(month,))
+            else: db.execute('INSERT INTO usage_month VALUES(?,?)',(month,1))
     def save(self,run,snapshot,report):
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -179,6 +205,7 @@ def provider_summary(query,evidence):
 
 def run_review(store,snapshot,query,use_llm=False,provider=provider_summary, *, use_embeddings=False):
     # Bounded orchestration: plan -> retrieval tool -> static analysis tool -> optional synthesis -> review.
+    store.reserve_review()
     from nexus.retrieval import hybrid_search
     retrieval=hybrid_search(store,snapshot,query,use_embeddings=use_embeddings)
     evidence=retrieval['hits']; run=uuid.uuid4().hex
