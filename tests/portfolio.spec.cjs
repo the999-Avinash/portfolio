@@ -123,7 +123,7 @@ test('NEXUS public demo retrieves cited evidence and enforces approval', async (
   await page.goto(url);
   await page.getByRole('link',{name:'Explore NEXUS AI interactive demo'}).click();
   await expect(page).toHaveURL(/assets\/nexus-ai\/index\.html$/);
-  await expect(page.getByRole('heading',{name:'Understand code. Review with evidence.'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Explore a sample project'})).toBeVisible();
   await page.getByRole('button',{name:'Run review'}).click();
   await expect(page.locator('#result')).toContainText('auth.py:1-3');
   await expect(page.locator('#result')).toContainText('Review incomplete implementation');
