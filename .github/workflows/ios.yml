@@ -1,0 +1,20 @@
+name: NEXUS native iOS build
+on:
+  push:
+    branches: [nexus-billing-mobile, nexus-backend]
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: Generate project and compile unsigned simulator app
+        working-directory: ios
+        run: |
+          xcodegen generate
+          xcodebuild -project NexusAI.xcodeproj -scheme NexusAI -sdk iphonesimulator -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build

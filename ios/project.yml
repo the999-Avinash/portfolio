@@ -1,0 +1,16 @@
+name: NexusAI
+options:
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  NexusAI:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.avinashdubey.nexusai.beta
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: NEXUS AI
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        SWIFT_VERSION: 5.0
