@@ -2,7 +2,7 @@
 
 Isolated deployment source for Avinash Dubey's repository intelligence project. This branch is separate from the portfolio website.
 
-Single-workspace, read-only beta: local hybrid retrieval, specialist review modules, bounded public GitHub import, approval and JSON export. No arbitrary execution or repository writes.
+Protected cloud beta: local hybrid retrieval, specialist review modules, bounded public GitHub import, change proposals, approval and export. Local CLI tools support authorized private repository import, draft PR creation and trusted Python tests. Hosted customer-code execution and repository writes remain disabled.
 
 ## Hosted operation
 
@@ -20,7 +20,7 @@ The readiness endpoint checks SQLite connectivity. `/config` exposes only public
 
 ## Security release gate
 
-This is a protected single-workspace beta, not a multi-tenant production service. The application requires a bearer token, rejects invalid hostnames, bounds authenticated requests, limits concurrency and rate, sets hash-based CSP and HSTS, and suppresses validation input echo. CI checks authentication, headers, request bounds, invalid import URLs, approval and deletion. Remote AI is disabled on the hosted service. No external penetration test, permanent storage, backup recovery, or tenant isolation has been verified; do not onboard untrusted customers until these gates are satisfied.
+This is a protected single-workspace beta, not a multi-tenant production service. The application requires a bearer token, rejects invalid hostnames, bounds authenticated requests, limits concurrency and rate, sets hash-based CSP and HSTS, and suppresses validation input echo. CI checks authentication, headers, request bounds, invalid import URLs, approval and deletion. Remote AI is disabled on the hosted service. Synthetic CI tests cover workspace isolation and backup recovery, but no external penetration test, permanent hosted storage, or production recovery drill has been verified; do not onboard untrusted customers until these gates are satisfied.
 
 ## Candidate launch controls
 
@@ -57,3 +57,7 @@ Hosted account activation additionally requires operator-supplied NEXUS_SMTP_HOS
 ## Local test runner
 
 Use `python -m nexus.local_runner --report approved.json --repo /path/to/clean/repo --image sha256:...` with a trusted, locally available Python image ID. It verifies hashes, stages only bounded tracked text source in a temporary directory, runs Python `unittest` with network disabled, read-only mount, non-root user and resource limits, and does not modify the checkout. It deliberately does not install dependencies or accept arbitrary commands. Docker is not a security boundary for hostile multi-tenant code; use only repositories you trust on a machine you control. No hosted execution endpoint exists. CI executes only its developer-authored fixture.
+
+## Sandbox payment reconciliation
+
+`nexus/billing_ledger.py` binds explicitly created test subscriptions to a registered account, verifies signed notifications, deduplicates event IDs and body hashes, and retrieves current status from the sandbox provider before recording it. It never grants entitlements or collects real payments; no public webhook or checkout is enabled. CI uses synthetic provider responses. Real merchant setup, verified live billing, refunds, tax/compliance and payment-to-entitlement reconciliation remain commercial launch gates.
