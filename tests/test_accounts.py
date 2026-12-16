@@ -6,12 +6,11 @@ OWNER={'Authorization':'Bearer '+TOKEN}
 CREDS={'email':'developer@example.test','password':'long-test-password'}
 @pytest.fixture
 def client(tmp_path,monkeypatch):
-    monkeypatch.setenv('NEXUS_HOSTED','1')
+    monkeypatch.setenv('NEXUS_HOSTED','0')
     monkeypatch.setenv('NEXUS_ALLOWED_HOSTS','testserver')
     monkeypatch.setenv('NEXUS_ACCESS_TOKEN',TOKEN)
     monkeypatch.setenv('NEXUS_ALLOW_REMOTE_AI','0')
     monkeypatch.setenv('NEXUS_ENABLE_ACCOUNTS','1')
-    monkeypatch.setenv('NEXUS_TEST_ACCOUNTS','1')
     monkeypatch.delenv('NEXUS_DATABASE_URL',raising=False)
     with TestClient(create_app(tmp_path/'owner.db')) as c: yield c
 

@@ -75,7 +75,7 @@ def create_app(db_path=None):
     workspaces=Workspaces(token,db_path or os.getenv('NEXUS_DB','nexus.sqlite3'),configured=os.getenv('NEXUS_WORKSPACE_HASHES',''),database_url=os.getenv('NEXUS_DATABASE_URL',''),hosted=hosted)
     store=workspaces.stores['owner']
     accounts_enabled=os.getenv('NEXUS_ENABLE_ACCOUNTS','0')=='1'
-    if accounts_enabled and hosted and not workspaces.database_url and os.getenv('NEXUS_TEST_ACCOUNTS')!='1':
+    if accounts_enabled and hosted and not workspaces.database_url:
         raise RuntimeError('Hosted accounts require persistent PostgreSQL')
     accounts=Accounts(store,workspaces,db_path or os.getenv('NEXUS_DB','nexus.sqlite3'),enabled=accounts_enabled)
     auth_budget=deque()

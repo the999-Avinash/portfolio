@@ -33,3 +33,7 @@ Index exact LF source files ending in a newline. Existing snapshots must be re-i
 ## Account and subscription development
 
 Registration is disabled by default. When enabled, new accounts need owner approval; password hashes use salted scrypt, sessions expire after 24 hours, and suspension revokes sessions. Each account has a separate workspace. Plans are operator-granted entitlements, not financial subscriptions. A plan request cannot unlock paid limits. Cancellation downgrades to free immediately. No funds are collected, no merchant integration is enabled. Production account enablement requires persistent PostgreSQL, email verification, recovery, abuse controls, billing reconciliation and independent security review.
+
+## Local approved patch application
+
+Export approved report JSON, then run `python -m nexus.apply_patch report.json --repo /path/to/clean/repository` for a dry-run including exact hashes. Add `--apply` to modify only the declared files. No project code is executed, no commit or push is performed. Review git diff and run trusted project tests before committing. The hosted API never invokes this tool.
