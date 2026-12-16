@@ -41,6 +41,7 @@ class Store:
         with self.db() as db:
             db.executescript('''CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY, name TEXT, created TEXT);
             CREATE TABLE IF NOT EXISTS chunks(snapshot TEXT, path TEXT, start INTEGER, end INTEGER, body TEXT, PRIMARY KEY(snapshot,path,start));
+            CREATE TABLE IF NOT EXISTS origins(snapshot TEXT PRIMARY KEY,repository TEXT NOT NULL,revision TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS source_files(snapshot TEXT,path TEXT,body TEXT,PRIMARY KEY(snapshot,path));
             CREATE TABLE IF NOT EXISTS usage_month(month TEXT PRIMARY KEY,count INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, snapshot TEXT, state TEXT, report TEXT, created TEXT);
@@ -98,6 +99,7 @@ class Store:
             db.execute('DELETE FROM vectors WHERE snapshot=?',(snapshot,))
             db.execute('DELETE FROM chunks WHERE snapshot=?',(snapshot,))
             db.execute('DELETE FROM source_files WHERE snapshot=?',(snapshot,))
+            db.execute('DELETE FROM origins WHERE snapshot=?',(snapshot,))
             db.execute('DELETE FROM snapshots WHERE id=?',(snapshot,))
         return {'deleted':True,'snapshot_id':snapshot}
     def cached_vectors(self,snapshot,model):
@@ -121,6 +123,17 @@ class Store:
             length=sum(d.values()); score=sum(math.log(1+(n-df[t]+.5)/(df[t]+.5)) * (d[t]*2.2)/(d[t]+1.2*(.25+.75*length/avg)) for t in q if d[t]);
             if score>0: scored.append({**row,'score':round(score,4),'citation':f"{row['path']}:{row['start']}-{row['end']}"})
         return sorted(scored,key=lambda x:(-x['score'],x['path'],x['start']))[:limit]
+    def bind_origin(self,snapshot,repository,revision):
+        with self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row=db.execute('SELECT repository,revision FROM origins WHERE snapshot=?',(snapshot,)).fetchone()
+            if row and (row['repository'],row['revision'])!=(repository,revision):
+                raise ValueError('Identical snapshot already bound to another repository revision')
+            db.execute('INSERT OR IGNORE INTO origins VALUES(?,?,?)',(snapshot,repository,revision))
+    def origin(self,snapshot):
+        with self.db() as db:
+            row=db.execute('SELECT repository,revision FROM origins WHERE snapshot=?',(snapshot,)).fetchone()
+            return dict(row) if row else None
     def source_file(self,snapshot,path):
         with self.db() as db:
             row=db.execute('SELECT body FROM source_files WHERE snapshot=? AND path=?',(snapshot,path)).fetchone()

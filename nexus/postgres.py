@@ -54,6 +54,7 @@ class PostgresStore(Store):
             for stmt in [
                 'CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY, name TEXT, created TEXT)',
                 'CREATE TABLE IF NOT EXISTS chunks(snapshot TEXT,path TEXT,start INTEGER,"end" INTEGER,body TEXT,PRIMARY KEY(snapshot,path,start))',
+                'CREATE TABLE IF NOT EXISTS origins(snapshot TEXT PRIMARY KEY,repository TEXT NOT NULL,revision TEXT NOT NULL)',
                 'CREATE TABLE IF NOT EXISTS source_files(snapshot TEXT,path TEXT,body TEXT,PRIMARY KEY(snapshot,path))',
                 'CREATE TABLE IF NOT EXISTS usage_month(month TEXT PRIMARY KEY,count INTEGER NOT NULL)',
                 'CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,snapshot TEXT,state TEXT,report TEXT,created TEXT)',

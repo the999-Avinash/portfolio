@@ -1,4 +1,4 @@
-# NEXUS AI v0.7.1 — Render beta deployment
+# NEXUS AI v0.8.0 — Render beta deployment
 
 Isolated deployment source for Avinash Dubey's repository intelligence project. This branch is separate from the portfolio website.
 
@@ -45,3 +45,7 @@ Export approved report JSON, then run `python -m nexus.apply_patch report.json -
 ## Workspace interface
 
 The dashboard uses separate Projects, Code review, Change proposals and Settings views, a responsive layout, real project and allowance indicators, and a hosted CSP-compatible browser lifecycle test. Credentials stay in memory and clearing a token resets the report and workspace state. No feature access or billing configuration is changed by the redesign.
+
+## Local GitHub workflow
+
+Private imports are supported only via an explicit local CLI with a repository-scoped credential; the hosted importer remains public-only. Use `NEXUS_GITHUB_TOKEN` in your local environment (never commit it). `python -m nexus.github_local import owner/repo --db nexus.sqlite3` imports an immutable revision. Run Nexus locally against that same database, propose a fix and export the approved JSON. `python -m nexus.github_local draft-pr owner/repo --base main --report report.json` dry-runs repository, source and candidate hashes. Add `--publish` and type the exact repository name to create a new branch and draft PR, never merge or overwrite base. Actual GitHub calls require a token scoped to the intended repository with Contents and Pull requests permissions; CI mocks those calls. Source from private repositories stays local unless explicitly sent to a configured model. No customer code execution is enabled on the hosted server. A developer-owned synthetic fixture demonstrates a failing test followed by a passing test after an approved fix.

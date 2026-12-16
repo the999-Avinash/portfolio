@@ -21,12 +21,15 @@ def github_json(path):
         raise ValueError('GitHub read failed (network, rate limit, or repository unavailable)') from exc
 
 def import_public(store, repository, ref=None, limit=20, fetch=github_json):
+    return import_repository(store,repository,ref,limit,fetch,allow_private=False)
+
+def import_repository(store, repository, ref=None, limit=20, fetch=github_json, *, allow_private=False):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}', repository) or repository.split('/')[1] in ('.','..'):
         raise ValueError('Use owner/repository format')
     if not 1<=limit<=25: raise ValueError('File limit must be 1–25')
     root='/repos/'+repository
     metadata=fetch(root)
-    if metadata.get('private') is not False: raise ValueError('Only public repositories supported')
+    if type(metadata.get('private')) is not bool or (metadata['private'] and not allow_private): raise ValueError('Only public repositories supported')
     selected=ref or metadata.get('default_branch')
     if not selected or len(selected)>160 or any(ord(c)<32 for c in selected): raise ValueError('Invalid reference')
     commit=fetch(root+'/commits/'+quote(selected,safe=''))
@@ -55,4 +58,5 @@ def import_public(store, repository, ref=None, limit=20, fetch=github_json):
         total+=len(body.encode()); files.append({'path':path,'content':body})
     if not files: raise ValueError('No eligible non-sensitive text files found')
     result=store.index(repository+'@'+sha[:12],files)
+    store.bind_origin(result['snapshot_id'],repository,sha)
     return {**result,'repository':repository,'commit_sha':sha,'eligible_files':len(candidates),'skipped':skipped,'partial':len(files)<len(candidates)}
