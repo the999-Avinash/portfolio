@@ -15,14 +15,17 @@ def password_hash(password,salt):
     return hashlib.scrypt(password.encode(),salt=bytes.fromhex(salt),n=16384,r=8,p=1,dklen=32).hex()
 
 class Accounts:
-    def __init__(self,registry,workspaces,db_path,*,enabled=False):
+    def __init__(self,registry,workspaces,db_path,*,enabled=False,mailer=None):
         self.registry=registry
         self.workspaces=workspaces
         self.db_path=Path(db_path)
         self.enabled=enabled
+        self.mailer=mailer
         self.lock=RLock()
         with registry.db() as db:
             db.execute('CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,password_hash TEXT NOT NULL,status TEXT NOT NULL,plan TEXT NOT NULL,plan_until INTEGER NOT NULL,requested_plan TEXT NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS verified_emails(account TEXT PRIMARY KEY,verified_at INTEGER NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS email_codes(digest TEXT PRIMARY KEY,account TEXT NOT NULL,purpose TEXT NOT NULL,expires INTEGER NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS sessions(digest TEXT PRIMARY KEY,account TEXT NOT NULL,expires INTEGER NOT NULL)')
     def register(self,email,password):
         if not self.enabled: raise ValueError('Registration is disabled')
@@ -35,6 +38,50 @@ class Accounts:
             if db.execute('SELECT id FROM accounts WHERE email=?',(email,)).fetchone(): return {'status':'pending_approval'}
             db.execute('INSERT INTO accounts VALUES(?,?,?,?,?,?,?,?)',('acct_'+uuid.uuid4().hex[:24],email,salt,hashed,'pending','free',0,''))
         return {'status':'pending_approval'}
+    def issue_code(self,email,purpose):
+        if not self.enabled or not self.mailer or purpose not in ('verify','reset'):
+            raise ValueError('Email actions disabled')
+        email=email.strip().lower()
+        response={'status':'If the account is eligible, a code will be sent'}
+        code=secrets.token_urlsafe(32); timestamp=int(time.time())
+        with self.registry.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row=db.execute('SELECT id,status FROM accounts WHERE email=?',(email,)).fetchone()
+            if not row: return response
+            name=row['id']
+            verified=db.execute('SELECT 1 FROM verified_emails WHERE account=?',(name,)).fetchone()
+            if row['status']=='suspended' or (purpose=='reset' and (not verified or row['status']!='active')) or (purpose=='verify' and verified): return response
+            # Don't permit repeated sends for the same account during the first minute.
+            recent=db.execute('SELECT 1 FROM email_codes WHERE account=? AND purpose=? AND expires>?',(name,purpose,timestamp+840)).fetchone()
+            if recent: return response
+            db.execute('DELETE FROM email_codes WHERE expires<=?',(timestamp,))
+            db.execute('DELETE FROM email_codes WHERE account=? AND purpose=?',(name,purpose))
+            db.execute('INSERT INTO email_codes VALUES(?,?,?,?)',(digest(code),name,purpose,timestamp+900))
+        try: self.mailer(email,purpose,code)
+        except ValueError:
+            # Same public response regardless of account existence or delivery failure.
+            with self.registry.db() as db: db.execute('DELETE FROM email_codes WHERE digest=?',(digest(code),))
+        return response
+
+    def consume_code(self,code,purpose,password=None):
+        if not self.enabled or not self.mailer or purpose not in ('verify','reset') or not 32<=len(code)<=128:
+            raise ValueError('Invalid or expired code')
+        if purpose=='reset' and (not isinstance(password,str) or not 12<=len(password)<=128): raise ValueError('Invalid password')
+        with self.registry.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row=db.execute('SELECT c.account,a.status FROM email_codes c JOIN accounts a ON c.account=a.id WHERE c.digest=? AND c.purpose=? AND c.expires>?',(digest(code),purpose,int(time.time()))).fetchone()
+            if not row or row['status']=='suspended': raise ValueError('Invalid or expired code')
+            name=row['account']
+            if purpose=='verify':
+                db.execute('INSERT OR IGNORE INTO verified_emails VALUES(?,?)',(name,int(time.time())))
+            else:
+                if row['status']!='active' or not db.execute('SELECT 1 FROM verified_emails WHERE account=?',(name,)).fetchone(): raise ValueError('Invalid or expired code')
+                salt=secrets.token_hex(16)
+                db.execute('UPDATE accounts SET salt=?,password_hash=? WHERE id=?',(salt,password_hash(password,salt),name))
+                db.execute('DELETE FROM sessions WHERE account=?',(name,))
+            db.execute('DELETE FROM email_codes WHERE account=? AND purpose=?',(name,purpose))
+        return {'status':'verified' if purpose=='verify' else 'password_reset'}
+
     def login(self,email,password):
         if not self.enabled: raise ValueError('Account login is disabled')
         with self.registry.db() as db:
@@ -45,8 +92,9 @@ class Accounts:
         token=secrets.token_urlsafe(32); expires=int(time.time())+86400
         with self.registry.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            current=db.execute('SELECT status FROM accounts WHERE id=?',(row['id'],)).fetchone()
-            if not current or current['status']!='active': raise ValueError('Account unavailable')
+            current=db.execute('SELECT status,password_hash FROM accounts WHERE id=?',(row['id'],)).fetchone()
+            if not current or current['status']!='active' or current['password_hash']!=row['password_hash']: raise ValueError('Account unavailable')
+            if self.mailer and not db.execute('SELECT 1 FROM verified_emails WHERE account=?',(row['id'],)).fetchone(): raise ValueError('Verify email first')
             db.execute('DELETE FROM sessions WHERE expires<=?',(int(time.time()),))
             db.execute('DELETE FROM sessions WHERE account=?',(row['id'],))
             db.execute('INSERT INTO sessions VALUES(?,?,?)',(digest(token),row['id'],expires))
@@ -92,10 +140,13 @@ class Accounts:
             db.execute('BEGIN IMMEDIATE')
             row=db.execute('SELECT status FROM accounts WHERE id=?',(name,)).fetchone()
             if not row: raise KeyError('Account not found')
-            if action=='approve': db.execute('UPDATE accounts SET status=? WHERE id=?',('active',name))
+            if action=='approve':
+                if self.mailer and not db.execute('SELECT 1 FROM verified_emails WHERE account=?',(name,)).fetchone(): raise ValueError('Email verification required')
+                db.execute('UPDATE accounts SET status=? WHERE id=?',('active',name))
             elif action=='suspend':
                 db.execute('UPDATE accounts SET status=? WHERE id=?',('suspended',name))
                 db.execute('DELETE FROM sessions WHERE account=?',(name,))
+                db.execute('DELETE FROM email_codes WHERE account=?',(name,))
             elif action=='grant':
                 if row['status']!='active': raise ValueError('Account not active')
                 db.execute('UPDATE accounts SET plan=?,plan_until=?,requested_plan=? WHERE id=?',(plan,int(time.time())+days*86400,'',name))
