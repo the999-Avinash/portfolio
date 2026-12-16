@@ -22,7 +22,7 @@ def model_edits(requirement,criteria,evidence):
         return data['edits']
     except Exception as exc: raise ValueError('Model did not return a valid edit proposal') from exc
 
-def propose(store,snapshot,requirement,criteria,edits=None,use_llm=False,provider=model_edits):
+def propose(store,snapshot,requirement,criteria,edits=None,use_llm=False,provider=model_edits,*,example_checks=None):
     if not requirement.strip() or not criteria or any(not c.strip() for c in criteria): raise ValueError('Provide requirements and acceptance criteria')
     evidence=hybrid_search(store,snapshot,requirement,limit=5)['hits']
     store.reserve_review()
@@ -56,5 +56,11 @@ def propose(store,snapshot,requirement,criteria,edits=None,use_llm=False,provide
         changes.append({'path':path,'original_sha256':hashlib.sha256(original.encode()).hexdigest(),'candidate_sha256':hashlib.sha256(updated.encode()).hexdigest(),'candidate':updated,'diff':diff,'static_check':check})
     run=uuid.uuid4().hex
     report={'run_id':run,'snapshot_id':snapshot,'query':requirement,'mode':mode,'kind':'fix_proposal','origin':store.origin(snapshot),'summary':'Proposed edits prepared; no source files were modified and no project tests were executed.','acceptance_criteria':[{'criterion':c,'status':'unverified'} for c in criteria],'changes':changes,'evidence':evidence,'findings':analyze(evidence),'agents':[],'limitations':['Human approval is required for patch export','Apply only against the exact original file hashes','Static syntax checks do not prove behavior','Run build and acceptance tests in your own isolated environment']}
+    if example_checks is not None:
+        report['mode']='local_example_repair'
+        report['example_checks']=example_checks
+        report['summary']='One supported arithmetic replacement matches all supplied examples in a restricted local interpreter. No project code or test suite was executed.'
+        report['acceptance_criteria']=[{'criterion':c,'status':'example_matched'} for c in criteria]
+        report['limitations'].append('Examples do not establish correctness for other inputs or real project behavior.')
     store.save(run,snapshot,report)
     return store.get(run)

@@ -1,4 +1,4 @@
-# NEXUS AI v0.8.0 — Render beta deployment
+# NEXUS AI v0.8.1 — Render beta deployment
 
 Isolated deployment source for Avinash Dubey's repository intelligence project. This branch is separate from the portfolio website.
 
@@ -61,3 +61,7 @@ Use `python -m nexus.local_runner --report approved.json --repo /path/to/clean/r
 ## Sandbox payment reconciliation
 
 `nexus/billing_ledger.py` binds explicitly created test subscriptions to a registered account, verifies signed notifications, deduplicates event IDs and body hashes, and retrieves current status from the sandbox provider before recording it. It never grants entitlements or collects real payments; no public webhook or checkout is enabled. CI uses synthetic provider responses. Real merchant setup, verified live billing, refunds, tax/compliance and payment-to-entitlement reconciliation remain commercial launch gates.
+
+## Offline repair from examples
+
+`POST /fixes/examples` and the Change proposals screen accept a Python file, unique top-level function and 3–8 distinct bounded integer input/output examples. Supports only one plain return with a binary operator (+, -, *, //, %), with argument names or integer literals. A restricted interpreter computes sample results; it does not run source code. The original must fail at least one example, and exactly one alternative operator must match every example. No proposal is produced for unsupported or ambiguous inputs. Approval and hash-verified patch export remain required. This is not general automatic bug fixing or proof of correctness. Remote embedding-only searches now also reserve monthly allowance.
