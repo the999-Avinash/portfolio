@@ -1,7 +1,7 @@
 name: NEXUS backend verification
 on:
   push:
-    branches: [nexus-backend, nexus-security-upgrade, nexus-production-hardening, nexus-launch-gates, nexus-fix-workflow, nexus-saas-accounts, nexus-billing-mobile]
+    branches: [nexus-backend, nexus-security-upgrade, nexus-production-hardening, nexus-launch-gates, nexus-fix-workflow, nexus-saas-accounts, nexus-billing-mobile, nexus-workspace-design]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,8 +15,23 @@ jobs:
           python-version: '3.13'
       - run: pip install -r requirements.txt pytest httpx
       - run: python -m compileall -q nexus
-      - run: python -m pytest -q
+      - run: python -m pytest -q tests
       - run: docker build -t nexus-ci .
+  browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -r requirements.txt pytest playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m pytest -q browser_tests --basetemp=browser-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workspace-browser-screenshots
+          path: browser-results/**/*.png
   postgres-recovery:
     runs-on: ubuntu-24.04
     services:
@@ -50,7 +65,7 @@ jobs:
   public-smoke:
     if: github.ref == 'refs/heads/nexus-backend'
     runs-on: ubuntu-24.04
-    needs: [tests, postgres-recovery, dependency-audit]
+    needs: [tests, postgres-recovery, dependency-audit, browser]
     steps:
       - name: Check deployed version and authentication boundary
         shell: bash
@@ -58,7 +73,7 @@ jobs:
           set -euo pipefail
           base=https://nexus-ai-avinash-beta.onrender.com
           for attempt in {1..12}; do
-            if curl -fsS --max-time 45 "$base/health" > /tmp/health.json && python -c 'import json; d=json.load(open("/tmp/health.json")); assert d["status"]=="ok" and d["version"]=="0.7.0"'; then break; fi
+            if curl -fsS --max-time 45 "$base/health" > /tmp/health.json && python -c 'import json; d=json.load(open("/tmp/health.json")); assert d["status"]=="ok" and d["version"]=="0.7.1"'; then break; fi
             if [ "$attempt" -eq 12 ]; then exit 1; fi
             sleep 15
           done

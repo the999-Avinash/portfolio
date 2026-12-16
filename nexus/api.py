@@ -80,7 +80,7 @@ def create_app(db_path=None):
     accounts=Accounts(store,workspaces,db_path or os.getenv('NEXUS_DB','nexus.sqlite3'),enabled=accounts_enabled)
     auth_budget=deque()
     auth_gate=asyncio.Semaphore(1)
-    app=FastAPI(title='NEXUS AI',version='0.7.0',description='Invite-only repository intelligence beta',docs_url=None if hosted else '/docs',redoc_url=None if hosted else '/redoc',openapi_url=None if hosted else '/openapi.json')
+    app=FastAPI(title='NEXUS AI',version='0.7.1',description='Invite-only repository intelligence beta',docs_url=None if hosted else '/docs',redoc_url=None if hosted else '/redoc',openapi_url=None if hosted else '/openapi.json')
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts+extra)
     dashboard=Path(os.getenv('NEXUS_DASHBOARD') or Path(__file__).resolve().parents[1]/'web/index.html')
     # CSP hashes bind allowed inline script/style to the shipped dashboard bytes.
@@ -162,8 +162,8 @@ def create_app(db_path=None):
         try:
             with store.db() as db: db.execute('SELECT 1').fetchone()
         except Exception:
-            return JSONResponse({'status':'unavailable','version':'0.7.0'},status_code=503)
-        return {'status':'ok','version':'0.7.0'}
+            return JSONResponse({'status':'unavailable','version':'0.7.1'},status_code=503)
+        return {'status':'ok','version':'0.7.1'}
     @app.get('/config')
     def config():
         return {'hosted':hosted,'authentication_required':bool(token or workspaces.entries),'remote_ai_enabled':remote_allowed,'storage':'postgresql' if workspaces.database_url else ('ephemeral' if os.getenv('RENDER') or os.getenv('NEXUS_DB','').startswith('/tmp/') else 'local'),'workspace_mode':'invite_only','accounts_enabled':accounts_enabled,'payment_enabled':False}
