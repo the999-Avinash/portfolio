@@ -1,4 +1,4 @@
-# NEXUS AI v0.7.0 — Render beta deployment
+# NEXUS AI v0.7.1 — Render beta deployment
 
 Isolated deployment source for Avinash Dubey's repository intelligence project. This branch is separate from the portfolio website.
 
@@ -41,3 +41,7 @@ Export approved report JSON, then run `python -m nexus.apply_patch report.json -
 ## Test payment adapter and native iOS client
 
 `nexus/test_billing.py` is an offline-tested Razorpay test-mode adapter, not an exposed billing endpoint. It refuses live credentials, supports test subscription creation and scheduled cancellation, and verifies raw webhook signatures. Durable deduplication, authenticated provider reconciliation, account mapping, checkout consent, refunds and real entitlement activation are still required. The adapter is not called by the hosted service. See `ios/README.md` for the SwiftUI starter. The local patch CLI never runs untrusted customer code. CI only executes developer-controlled fixtures.
+
+## Workspace interface
+
+The dashboard uses separate Projects, Code review, Change proposals and Settings views, a responsive layout, real project and allowance indicators, and a hosted CSP-compatible browser lifecycle test. Credentials stay in memory and clearing a token resets the report and workspace state. No feature access or billing configuration is changed by the redesign.
