@@ -26,6 +26,11 @@ class Workspaces:
         for name in self.entries:
             # Names are configured by the operator, never selected from request input.
             self.stores[name]=self.make(name,Path(db_path).with_name(Path(db_path).name+'.'+name))
+        limits=json.loads(__import__('os').getenv('NEXUS_WORKSPACE_LIMITS','{}'))
+        if not isinstance(limits,dict) or any(k not in self.stores or type(v) is not int or not 1<=v<=1000 for k,v in limits.items()):
+            raise ValueError('Invalid workspace review limits')
+        for name,store in self.stores.items():
+            store.monthly_limit=limits.get(name,100 if name=='owner' else 5)
     def make(self,name,path):
         if self.database_url:
             from nexus.postgres import PostgresStore

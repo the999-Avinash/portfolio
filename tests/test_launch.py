@@ -93,6 +93,8 @@ def test_postgres_isolation_and_restore():
         a.decide(rid,True)
         a.cache_vectors(sid,'test-model',[(a.chunks(sid)[0],[0.1,0.2])])
         assert a.cached_vectors(sid,'test-model')
+        assert a.source_file(sid,'auth.py')=='def auth(): return True'
+        assert a.usage()['used']==1
         with pytest.raises(KeyError): b.get(rid)
         with pytest.raises(KeyError): b.chunks(sid)
         assert b.list_snapshots()==[]
@@ -107,6 +109,8 @@ def test_postgres_isolation_and_restore():
         assert restored.get(rid)['state']=='approved'
         assert restored.chunks(sid)==a.chunks(sid)
         assert restored.cached_vectors(sid,'test-model')
+        assert restored.source_file(sid,'auth.py')=='def auth(): return True'
+        assert restored.usage()['used']==1
         assert a.delete_snapshot(sid)['deleted']
         with pytest.raises(KeyError): a.get(rid)
     finally:

@@ -1,4 +1,4 @@
-# NEXUS AI v0.5.0 — Render beta deployment
+# NEXUS AI v0.6.0 — Render beta deployment
 
 Isolated deployment source for Avinash Dubey's repository intelligence project. This branch is separate from the portfolio website.
 
@@ -25,3 +25,7 @@ This is a protected single-workspace beta, not a multi-tenant production service
 ## Candidate launch controls
 
 Invite-only isolated workspaces and optional PostgreSQL storage. See [operations and recovery runbook](docs/operations.md). SQLite remains the default; no automatic production data migration. Model reports use exact-citation validation; live adversarial model evaluation remains unverified.
+
+## Requirements-driven patch proposals
+
+Index exact LF source files ending in a newline. Existing snapshots must be re-indexed to populate exact originals. `/fixes` accepts a requirement, acceptance criteria and up to three exact replacement edits (one per file), or optional configured remote model proposals. Source is never modified or executed. Python AST checks are syntax-only; acceptance tests remain unverified. Approval gates `/reviews/{id}/patch`. Compare original SHA-256 before applying. `/usage` tracks attempted reviews/fixes per UTC month; deletion does not reset the quota. Operator-configured limits are not billing or public signup. Failed fix attempts after reservation also count. No commercial subscriptions activated.

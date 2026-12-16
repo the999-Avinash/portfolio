@@ -14,9 +14,10 @@ from nexus.github import import_public
 from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
-from nexus.core import Store, run_review
+from nexus.core import Store, run_review, QuotaExceeded
+from nexus.fixes import propose
 from nexus.retrieval import hybrid_search
 from nexus.workspaces import Workspaces
 
@@ -40,6 +41,16 @@ class GithubImport(BaseModel):
     repository: str = Field(min_length=3,max_length=140)
     ref: str | None = Field(default=None,max_length=160)
     limit: int = Field(default=20,ge=1,le=25)
+class Edit(BaseModel):
+    path: str = Field(min_length=1,max_length=240)
+    before: str = Field(min_length=1,max_length=8000)
+    after: str = Field(max_length=8000)
+class FixRequest(BaseModel):
+    snapshot_id: str = Field(min_length=1,max_length=64)
+    requirement: str = Field(min_length=1,max_length=1000)
+    criteria: list[str] = Field(min_length=1,max_length=8)
+    edits: list[Edit] = Field(default_factory=list,max_length=3)
+    use_llm: bool = False
 class Decision(BaseModel):
     approve: bool
 
@@ -53,7 +64,7 @@ def create_app(db_path=None):
         raise RuntimeError('Hosted mode requires a strong 32+ character token and explicit allowed hostnames')
     workspaces=Workspaces(token,db_path or os.getenv('NEXUS_DB','nexus.sqlite3'),configured=os.getenv('NEXUS_WORKSPACE_HASHES',''),database_url=os.getenv('NEXUS_DATABASE_URL',''),hosted=hosted)
     store=workspaces.stores['owner']
-    app=FastAPI(title='NEXUS AI',version='0.5.0',description='Invite-only repository intelligence beta',docs_url=None if hosted else '/docs',redoc_url=None if hosted else '/redoc',openapi_url=None if hosted else '/openapi.json')
+    app=FastAPI(title='NEXUS AI',version='0.6.0',description='Invite-only repository intelligence beta',docs_url=None if hosted else '/docs',redoc_url=None if hosted else '/redoc',openapi_url=None if hosted else '/openapi.json')
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts+extra)
     dashboard=Path(os.getenv('NEXUS_DASHBOARD') or Path(__file__).resolve().parents[1]/'web/index.html')
     # CSP hashes bind allowed inline script/style to the shipped dashboard bytes.
@@ -117,6 +128,7 @@ def create_app(db_path=None):
     def call(fn,*args,**kwargs):
         try: return fn(*args,**kwargs)
         except KeyError as exc: raise HTTPException(404,str(exc)) from exc
+        except QuotaExceeded as exc: raise HTTPException(429,str(exc)) from exc
         except ValueError as exc: raise HTTPException(400,str(exc)) from exc
     @app.api_route('/', methods=['GET','HEAD'])
     def home(): return FileResponse(dashboard)
@@ -125,11 +137,24 @@ def create_app(db_path=None):
         try:
             with store.db() as db: db.execute('SELECT 1').fetchone()
         except Exception:
-            return JSONResponse({'status':'unavailable','version':'0.5.0'},status_code=503)
-        return {'status':'ok','version':'0.5.0'}
+            return JSONResponse({'status':'unavailable','version':'0.6.0'},status_code=503)
+        return {'status':'ok','version':'0.6.0'}
     @app.get('/config')
     def config():
         return {'hosted':hosted,'authentication_required':bool(token or workspaces.entries),'remote_ai_enabled':remote_allowed,'storage':'postgresql' if workspaces.database_url else ('ephemeral' if os.getenv('RENDER') or os.getenv('NEXUS_DB','').startswith('/tmp/') else 'local'),'workspace_mode':'invite_only'}
+    @app.get('/usage')
+    def usage(request:Request): return request.state.store.usage()
+    @app.post('/fixes',status_code=201)
+    def fix(data:FixRequest,request:Request):
+        if data.use_llm and not remote_allowed: raise HTTPException(403,'Remote AI is disabled by the host')
+        if any(len(c)>500 for c in data.criteria): raise HTTPException(400,'Acceptance criterion too long')
+        return call(propose,request.state.store,data.snapshot_id,data.requirement,data.criteria,[e.model_dump() for e in data.edits],data.use_llm)
+    @app.get('/reviews/{run_id}/patch')
+    def patch(run_id:str,request:Request):
+        report=call(request.state.store.get,run_id)
+        if report['state']!='approved': raise HTTPException(409,'Report requires approval')
+        if report.get('kind')!='fix_proposal': raise HTTPException(404,'No patch for this report')
+        return PlainTextResponse(''.join(c['diff'] for c in report['changes']),headers={'Content-Disposition':'attachment; filename="nexus-proposal.patch"'})
     @app.get('/snapshots')
     def snapshots(request:Request): return call(request.state.store.list_snapshots)
     @app.get('/snapshots/{snapshot_id}/reviews')
