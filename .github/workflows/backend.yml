@@ -17,6 +17,10 @@ jobs:
       - run: python -m compileall -q nexus
       - run: python -m pytest -q tests
       - run: docker build -t nexus-ci .
+      - name: Verify isolated local test runner on trusted fixture
+        run: |
+          export NEXUS_TEST_IMAGE=$(docker image inspect nexus-ci --format '{{.Id}}')
+          python -m pytest -q tests/test_local_runner.py -k actual_local_docker
   browser:
     runs-on: ubuntu-24.04
     steps:

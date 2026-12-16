@@ -53,3 +53,7 @@ Private imports are supported only via an explicit local CLI with a repository-s
 ## Email verification and password recovery
 
 Hosted account activation additionally requires operator-supplied NEXUS_SMTP_HOST, NEXUS_SMTP_FROM, NEXUS_SMTP_USER and NEXUS_SMTP_PASSWORD for SMTP over TLS (port 465). Request email verification after registration; owner approval is blocked until verification succeeds. Single-use hashed codes expire in 15 minutes, and successful password reset revokes all sessions. Account existence is not disclosed in the send response. Actual mail delivery remains unverified; test callbacks are used in CI. No credentials are configured by this change.
+
+## Local test runner
+
+Use `python -m nexus.local_runner --report approved.json --repo /path/to/clean/repo --image sha256:...` with a trusted, locally available Python image ID. It verifies hashes, stages only bounded tracked text source in a temporary directory, runs Python `unittest` with network disabled, read-only mount, non-root user and resource limits, and does not modify the checkout. It deliberately does not install dependencies or accept arbitrary commands. Docker is not a security boundary for hostile multi-tenant code; use only repositories you trust on a machine you control. No hosted execution endpoint exists. CI executes only its developer-authored fixture.
