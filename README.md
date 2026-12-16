@@ -37,3 +37,7 @@ Registration is disabled by default. When enabled, new accounts need owner appro
 ## Local approved patch application
 
 Export approved report JSON, then run `python -m nexus.apply_patch report.json --repo /path/to/clean/repository` for a dry-run including exact hashes. Add `--apply` to modify only the declared files. No project code is executed, no commit or push is performed. Review git diff and run trusted project tests before committing. The hosted API never invokes this tool.
+
+## Test payment adapter and native iOS client
+
+`nexus/test_billing.py` is an offline-tested Razorpay test-mode adapter, not an exposed billing endpoint. It refuses live credentials, supports test subscription creation and scheduled cancellation, and verifies raw webhook signatures. Durable deduplication, authenticated provider reconciliation, account mapping, checkout consent, refunds and real entitlement activation are still required. The adapter is not called by the hosted service. See `ios/README.md` for the SwiftUI starter. The local patch CLI never runs untrusted customer code. CI only executes developer-controlled fixtures.
