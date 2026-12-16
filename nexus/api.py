@@ -15,9 +15,10 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 from nexus.core import Store, run_review, QuotaExceeded
 from nexus.fixes import propose
+from nexus.example_repair import example_repair
 from nexus.retrieval import hybrid_search
 from nexus.workspaces import Workspaces
 from nexus.accounts import Accounts, PLANS
@@ -53,6 +54,14 @@ class FixRequest(BaseModel):
     criteria: list[str] = Field(min_length=1,max_length=8)
     edits: list[Edit] = Field(default_factory=list,max_length=3)
     use_llm: bool = False
+class ExampleCase(BaseModel):
+    args: list[StrictInt] = Field(min_length=1,max_length=4)
+    expected: int = Field(strict=True)
+class ExampleRepairRequest(BaseModel):
+    snapshot_id: str = Field(min_length=1,max_length=64)
+    path: str = Field(min_length=1,max_length=240)
+    function: str = Field(min_length=1,max_length=80)
+    examples: list[ExampleCase] = Field(min_length=3,max_length=8)
 class Credentials(BaseModel):
     email: str = Field(min_length=3,max_length=254)
     password: str = Field(min_length=12,max_length=128)
@@ -89,7 +98,7 @@ def create_app(db_path=None):
     accounts=Accounts(store,workspaces,db_path or os.getenv('NEXUS_DB','nexus.sqlite3'),enabled=accounts_enabled,mailer=mailer)
     auth_budget=deque()
     auth_gate=asyncio.Semaphore(1)
-    app=FastAPI(title='NEXUS AI',version='0.8.0',description='Invite-only repository intelligence beta',docs_url=None if hosted else '/docs',redoc_url=None if hosted else '/redoc',openapi_url=None if hosted else '/openapi.json')
+    app=FastAPI(title='NEXUS AI',version='0.8.1',description='Invite-only repository intelligence beta',docs_url=None if hosted else '/docs',redoc_url=None if hosted else '/redoc',openapi_url=None if hosted else '/openapi.json')
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts+extra)
     dashboard=Path(os.getenv('NEXUS_DASHBOARD') or Path(__file__).resolve().parents[1]/'web/index.html')
     # CSP hashes bind allowed inline script/style to the shipped dashboard bytes.
@@ -171,8 +180,8 @@ def create_app(db_path=None):
         try:
             with store.db() as db: db.execute('SELECT 1').fetchone()
         except Exception:
-            return JSONResponse({'status':'unavailable','version':'0.8.0'},status_code=503)
-        return {'status':'ok','version':'0.8.0'}
+            return JSONResponse({'status':'unavailable','version':'0.8.1'},status_code=503)
+        return {'status':'ok','version':'0.8.1'}
     @app.get('/config')
     def config():
         return {'hosted':hosted,'authentication_required':bool(token or workspaces.entries),'remote_ai_enabled':remote_allowed,'storage':'postgresql' if workspaces.database_url else ('ephemeral' if os.getenv('RENDER') or os.getenv('NEXUS_DB','').startswith('/tmp/') else 'local'),'workspace_mode':'invite_only','accounts_enabled':accounts_enabled,'email_actions_enabled':bool(mailer),'payment_enabled':False}
@@ -217,6 +226,9 @@ def create_app(db_path=None):
         return call(accounts.admin_update,name,data.action,data.plan,data.days)
     @app.get('/usage')
     def usage(request:Request): return request.state.store.usage()
+    @app.post('/fixes/examples',status_code=201)
+    def repair_examples(data:ExampleRepairRequest,request:Request):
+        return call(example_repair,request.state.store,data.snapshot_id,data.path,data.function,[c.model_dump() for c in data.examples])
     @app.post('/fixes',status_code=201)
     def fix(data:FixRequest,request:Request):
         if data.use_llm and not remote_allowed: raise HTTPException(403,'Remote AI is disabled by the host')
@@ -241,6 +253,7 @@ def create_app(db_path=None):
     @app.post('/search')
     def search(data:Search,request:Request):
         if data.use_embeddings and not remote_allowed: raise HTTPException(403,'Remote AI is disabled by the host')
+        if data.use_embeddings: call(request.state.store.reserve_review)
         return call(hybrid_search,request.state.store,data.snapshot_id,data.query,data.limit,data.use_embeddings)
     @app.post('/reviews',status_code=201)
     def review(data:Review,request:Request):

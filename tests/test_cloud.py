@@ -15,7 +15,7 @@ def auth():
     return {'Authorization':'Bearer test-only-'+'x'*40}
 
 def test_health_and_public_configuration(client):
-    assert client.get('/health').json()=={'status':'ok','version':'0.8.0'}
+    assert client.get('/health').json()=={'status':'ok','version':'0.8.1'}
     assert client.head('/').status_code==200
     config=client.get('/config').json()
     assert config['hosted'] and config['authentication_required']

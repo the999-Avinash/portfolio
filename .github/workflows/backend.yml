@@ -1,7 +1,7 @@
 name: NEXUS backend verification
 on:
   push:
-    branches: [nexus-backend, nexus-security-upgrade, nexus-production-hardening, nexus-launch-gates, nexus-fix-workflow, nexus-saas-accounts, nexus-billing-mobile, nexus-workspace-design, nexus-repository-automation]
+    branches: [nexus-backend, nexus-security-upgrade, nexus-production-hardening, nexus-launch-gates, nexus-fix-workflow, nexus-saas-accounts, nexus-billing-mobile, nexus-workspace-design, nexus-repository-automation, nexus-example-repair]
   workflow_dispatch:
 permissions:
   contents: read
@@ -77,7 +77,7 @@ jobs:
           set -euo pipefail
           base=https://nexus-ai-avinash-beta.onrender.com
           for attempt in {1..12}; do
-            if curl -fsS --max-time 45 "$base/health" > /tmp/health.json && python -c 'import json; d=json.load(open("/tmp/health.json")); assert d["status"]=="ok" and d["version"]=="0.8.0"'; then break; fi
+            if curl -fsS --max-time 45 "$base/health" > /tmp/health.json && python -c 'import json; d=json.load(open("/tmp/health.json")); assert d["status"]=="ok" and d["version"]=="0.8.1"'; then break; fi
             if [ "$attempt" -eq 12 ]; then exit 1; fi
             sleep 15
           done
