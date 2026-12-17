@@ -56,3 +56,31 @@ def test_example_route_approval(tmp_path,monkeypatch):
         assert c.get('/reviews/'+rid+'/patch',headers=h).status_code==409
         c.post('/reviews/'+rid+'/decision',headers=h,json={'approve':True})
         assert '+    return a + b' in c.get('/reviews/'+rid+'/patch',headers=h).text
+
+
+@pytest.mark.parametrize('target', [
+    'def add(a,b):\n    # a-b\n    return a-b  # keep this\n',
+    'def add(a,b): return a-b\n',
+    'def add(α,β): return α-β\n',
+])
+def test_only_selected_definition_changes(tmp_path, target):
+    store = Store(tmp_path / 'scoped.db')
+    prefix = 'def subtract(a,b):\n    return a-b\n\n'
+    source = prefix + target
+    sid = index(store, source)
+    proposal = example_repair(store, sid, 'math.py', 'add', EXAMPLES)
+    expected = target.replace('return a-b', 'return a + b').replace('return α-β', 'return α + β')
+    assert proposal['changes'][0]['candidate'] == prefix + expected
+    assert store.source_file(sid, 'math.py') == source
+
+
+@pytest.mark.parametrize('source', [
+    SOURCE + SOURCE,
+    'def add(a,b):\n    return (a  # preserve me\n            - b)\n',
+    'def add(a,a): return a-a\n',
+    'text = """' + SOURCE + '"""\n' + SOURCE,
+])
+def test_unsafe_definition_rejected(tmp_path, source):
+    store = Store(tmp_path / 'reject.db')
+    with pytest.raises(ValueError):
+        example_repair(store, index(store, source), 'math.py', 'add', EXAMPLES)

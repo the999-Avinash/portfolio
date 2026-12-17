@@ -65,3 +65,17 @@ Use `python -m nexus.local_runner --report approved.json --repo /path/to/clean/r
 ## Offline repair from examples
 
 `POST /fixes/examples` and the Change proposals screen accept a Python file, unique top-level function and 3–8 distinct bounded integer input/output examples. Supports only one plain return with a binary operator (+, -, *, //, %), with argument names or integer literals. A restricted interpreter computes sample results; it does not run source code. The original must fail at least one example, and exactly one alternative operator must match every example. No proposal is produced for unsupported or ambiguous inputs. Approval and hash-verified patch export remain required. This is not general automatic bug fixing or proof of correctness. Remote embedding-only searches now also reserve monthly allowance.
+
+### Demo with two similar functions
+
+Index this file as `math.py` with a final newline.
+
+```python
+def subtract(a,b):
+    return a-b
+
+def add(a,b):
+    return a-b
+```
+
+In Change proposals, choose Repair from examples and select `add`. Enter (2, 3) → 5, (4, 1) → 5 and (-1, 1) → 0. Check that only the second return changes to `return a + b`. The original snapshot stays unchanged. The selected definition must be a unique source anchor within the 8,000-character edit limit. Use manual editing for comments inside the arithmetic expression.
