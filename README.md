@@ -79,3 +79,15 @@ def add(a,b):
 ```
 
 In Change proposals, choose Repair from examples and select `add`. Enter (2, 3) → 5, (4, 1) → 5 and (-1, 1) → 0. Check that only the second return changes to `return a + b`. The original snapshot stays unchanged. The selected definition must be a unique source anchor within the 8,000-character edit limit. Use manual editing for comments inside the arithmetic expression.
+
+## Generate regression tests locally
+
+Export the approved example repair as `nexus-review.json`. With Python 3.11+ in the NEXUS source directory, use an existing tests directory inside a separate, trusted project.
+
+```sh
+python -m nexus.generate_tests nexus-review.json ../demo/tests/test_nexus.py
+```
+
+The generator writes a **new** unittest file and never imports the target. It accepts one standalone Python file with simple ASCII paths and 3–8 bounded examples from an approved arithmetic repair. Review the output and use a trusted report. A checksum detects changes but cannot authenticate a report. Running the generated test loads the target module and executes its top-level statements. Use only trusted projects in an isolated environment. Package-relative imports are outside this example.
+
+For a synthetic demo, save the two-function example as `../demo/calculator.py` and index that file by name. Run `python -B ../demo/tests/test_nexus.py` before and after correcting the second return. Expect the first run to fail and the second to pass. Add independent cases beyond the supplied examples.
