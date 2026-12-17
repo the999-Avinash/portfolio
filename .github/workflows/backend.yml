@@ -1,7 +1,7 @@
 name: NEXUS backend verification
 on:
   push:
-    branches: [nexus-backend, nexus-security-upgrade, nexus-production-hardening, nexus-launch-gates, nexus-fix-workflow, nexus-saas-accounts, nexus-billing-mobile, nexus-workspace-design, nexus-repository-automation, nexus-example-repair, nexus-scoped-repair]
+    branches: [nexus-backend, nexus-security-upgrade, nexus-production-hardening, nexus-launch-gates, nexus-fix-workflow, nexus-saas-accounts, nexus-billing-mobile, nexus-workspace-design, nexus-repository-automation, nexus-example-repair, nexus-scoped-repair, nexus-regression-tests]
   workflow_dispatch:
 permissions:
   contents: read
